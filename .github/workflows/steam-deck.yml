@@ -1,0 +1,42 @@
+name: Steam Deck companion
+on:
+  pull_request:
+    paths:
+      - 'cmd/family-hq-deck/**'
+      - '.github/workflows/steam-deck.yml'
+      - 'go.mod'
+      - 'go.sum'
+  push:
+    branches: [main]
+    paths:
+      - 'cmd/family-hq-deck/**'
+      - '.github/workflows/steam-deck.yml'
+      - 'go.mod'
+      - 'go.sum'
+
+permissions:
+  contents: read
+
+jobs:
+  companion:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet ./cmd/family-hq-deck
+      - run: go test -race ./cmd/family-hq-deck
+      - name: Build Steam Deck companion
+        env:
+          GOOS: linux
+          GOARCH: amd64
+          CGO_ENABLED: '0'
+        run: |
+          mkdir -p dist
+          go build -trimpath -o dist/family-hq-deck ./cmd/family-hq-deck
+      - uses: actions/upload-artifact@v4
+        with:
+          name: family-hq-deck-dev-linux-amd64
+          path: dist/family-hq-deck
+          if-no-files-found: error

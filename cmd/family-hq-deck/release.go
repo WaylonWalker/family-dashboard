@@ -1,0 +1,176 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"time"
+)
+
+const (
+	maxManifestBytes = 64 << 10
+	maxArtifactBytes = 1 << 30
+)
+
+var versionPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,79}$`)
+
+type releaseManifest struct {
+	Schema    int    `json:"schema"`
+	Version   string `json:"version"`
+	Platform  string `json:"platform"`
+	URL       string `json:"url"`
+	SHA256    string `json:"sha256"`
+	SizeBytes int64  `json:"size_bytes"`
+}
+
+func requireHTTPS(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
+		return errors.New("release URLs must use HTTPS without embedded credentials or fragments")
+	}
+	return nil
+}
+
+func releaseClient() *http.Client {
+	return &http.Client{
+		Timeout: 10 * time.Minute,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return errors.New("too many release redirects")
+			}
+			return requireHTTPS(req.URL.String())
+		},
+	}
+}
+
+func requestRelease(ctx context.Context, client *http.Client, rawURL string) (io.ReadCloser, error) {
+	if err := requireHTTPS(rawURL); err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+		return nil, fmt.Errorf("release download returned HTTP %d", resp.StatusCode)
+	}
+	return resp.Body, nil
+}
+
+func fetchReleaseText(ctx context.Context, client *http.Client, rawURL string, limit int64) ([]byte, error) {
+	body, err := requestRelease(ctx, client, rawURL)
+	if err != nil {
+		return nil, err
+	}
+	defer body.Close()
+	data, err := io.ReadAll(io.LimitReader(body, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, errors.New("release metadata exceeds size limit")
+	}
+	return data, nil
+}
+
+func verifyManifest(data, signature, key []byte) (releaseManifest, error) {
+	var m releaseManifest
+	if len(key) != ed25519.PublicKeySize || len(signature) != ed25519.SignatureSize ||
+		!ed25519.Verify(ed25519.PublicKey(key), data, signature) {
+		return m, errors.New("release manifest signature is invalid")
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&m); err != nil {
+		return m, fmt.Errorf("invalid release manifest: %w", err)
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		return m, errors.New("unexpected data after release manifest")
+	}
+	if m.Schema != 1 || !versionPattern.MatchString(m.Version) ||
+		m.Platform != runtime.GOOS+"-"+runtime.GOARCH {
+		return m, errors.New("unsupported release schema, version or platform")
+	}
+	if err := requireHTTPS(m.URL); err != nil {
+		return m, err
+	}
+	hash, err := hex.DecodeString(m.SHA256)
+	if err != nil || len(hash) != sha256.Size || m.SizeBytes <= 0 || m.SizeBytes > maxArtifactBytes {
+		return m, errors.New("invalid release hash or size")
+	}
+	m.SHA256 = strings.ToLower(m.SHA256)
+	return m, nil
+}
+
+// stageRelease authenticates the manifest before contacting the artifact URL.
+// The archive stays inert: no extraction, activation or execution happens here.
+// A later installer can verify and activate it with an atomic current pointer.
+func stageRelease(ctx context.Context, client *http.Client, manifestURL, signatureURL string, key []byte, dir string) (string, error) {
+	data, err := fetchReleaseText(ctx, client, manifestURL, maxManifestBytes)
+	if err != nil {
+		return "", err
+	}
+	sigText, err := fetchReleaseText(ctx, client, signatureURL, 1024)
+	if err != nil {
+		return "", err
+	}
+	signature, err := decodeBase64(sigText)
+	if err != nil {
+		return "", fmt.Errorf("malformed release signature: %w", err)
+	}
+	manifest, err := verifyManifest(data, signature, key)
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return "", err
+	}
+	tmp, err := os.CreateTemp(dir, ".download-*")
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(tmp.Name())
+	defer tmp.Close()
+	body, err := requestRelease(ctx, client, manifest.URL)
+	if err != nil {
+		return "", err
+	}
+	defer body.Close()
+	hash := sha256.New()
+	n, err := io.Copy(io.MultiWriter(tmp, hash), io.LimitReader(body, manifest.SizeBytes+1))
+	if err != nil {
+		return "", err
+	}
+	if n != manifest.SizeBytes || hex.EncodeToString(hash.Sum(nil)) != manifest.SHA256 {
+		return "", errors.New("release artifact failed size or SHA-256 verification")
+	}
+	if err := tmp.Sync(); err != nil {
+		return "", err
+	}
+	if err := tmp.Close(); err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, manifest.Version+"-"+manifest.SHA256+".tar.gz")
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		return "", err
+	}
+	return path, nil
+}
