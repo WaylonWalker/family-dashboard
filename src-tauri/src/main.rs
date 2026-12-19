@@ -4,7 +4,8 @@ use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 mod controller;
 
 const FAMILY_HQ: &str = "https://family.waylonwalker.com/kiosk";
-const BACKGROUND_TV: &str = "https://tv.wayl.one/kiosk";
+// The pairing route also redirects an already paired display to its named kiosk.
+const BACKGROUND_TV: &str = "https://tv.wayl.one/pair";
 const NAVIGATION: &str = include_str!("../../deck-app/navigation.js");
 const BACK_PATH: &str = "/__family_hq_deck_back";
 
