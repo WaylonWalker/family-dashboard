@@ -225,7 +225,7 @@ mod tests {
         assert_eq!(button(0x130), Some(Action::Activate));
         assert_eq!(button(0x131), Some(Action::Back));
         assert_eq!(button(0x13b), Some(Action::Menu));
-        assert_eq!(button(0x13b), Some(Action::PlayPause));
+        assert_eq!(button(0x133), Some(Action::PlayPause));
         assert_eq!(axis(0, -0.8, None), Some(Action::Left));
         assert_eq!(axis(0, -0.4, Some(Action::Left)), Some(Action::Left));
         assert_eq!(axis(0, -0.4, None), None);
