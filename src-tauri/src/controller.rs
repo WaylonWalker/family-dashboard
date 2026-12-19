@@ -12,7 +12,7 @@ use std::{
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Action {
-    Up, Down, Left, Right, Activate, Back, Keyboard, PlayPause,
+    Up, Down, Left, Right, Activate, Back, Menu, Keyboard, PlayPause,
     Previous, Next, ScrollUp, ScrollDown, ScrollLeft, ScrollRight,
 }
 impl Action {
@@ -20,21 +20,21 @@ impl Action {
         use Action::*;
         match self {
             Up => "up", Down => "down", Left => "left", Right => "right",
-            Activate => "activate", Back => "back", Keyboard => "keyboard",
+            Activate => "activate", Back => "back", Menu => "menu", Keyboard => "keyboard",
             PlayPause => "playpause", Previous => "previous", Next => "next",
             ScrollUp => "scrollup", ScrollDown => "scrolldown",
             ScrollLeft => "scrollleft", ScrollRight => "scrollright",
         }
     }
     fn repeats(self) -> bool {
-        !matches!(self, Self::Activate | Self::Back | Self::Keyboard | Self::PlayPause)
+        !matches!(self, Self::Activate | Self::Back | Self::Menu | Self::Keyboard | Self::PlayPause)
     }
 }
 
 fn button(code: u16) -> Option<Action> {
     use Action::*;
     Some(match code {
-        0x130 => Activate, 0x131 => Back, 0x134 => Keyboard, 0x133 | 0x13b => PlayPause,
+        0x130 => Activate, 0x131 => Back, 0x134 => Keyboard, 0x133 => PlayPause, 0x13b => Menu,
         0x136 => Previous, 0x137 => Next,
         0x220 => Up, 0x221 => Down, 0x222 => Left, 0x223 => Right,
         _ => return None,
@@ -224,6 +224,7 @@ mod tests {
     fn button_and_axis_mappings() {
         assert_eq!(button(0x130), Some(Action::Activate));
         assert_eq!(button(0x131), Some(Action::Back));
+        assert_eq!(button(0x13b), Some(Action::Menu));
         assert_eq!(button(0x13b), Some(Action::PlayPause));
         assert_eq!(axis(0, -0.8, None), Some(Action::Left));
         assert_eq!(axis(0, -0.4, Some(Action::Left)), Some(Action::Left));

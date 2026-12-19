@@ -8,6 +8,7 @@ const FAMILY_HQ: &str = "https://family.waylonwalker.com/kiosk";
 const BACKGROUND_TV: &str = "https://tv.wayl.one/pair";
 const NAVIGATION: &str = include_str!("../../deck-app/navigation.js");
 const BACK_PATH: &str = "/__family_hq_deck_back";
+const SWITCH_PATH: &str = "/__family_hq_deck_switch";
 
 fn allowed_url(label: &str, url: &tauri::Url) -> bool {
     match label {
@@ -147,7 +148,11 @@ fn open_mode(
     if !is_launcher(&window) {
         return Err("launcher only".into());
     }
-    let (label, title, url) = match mode.as_str() {
+    show_mode(&app, &mode, palette)
+}
+
+fn show_mode(app: &tauri::AppHandle, mode: &str, palette: Option<String>) -> Result<(), String> {
+    let (label, title, url) = match mode {
         "family" => ("family-hq", "Family HQ", FAMILY_HQ),
         "tv" => ("background-tv", "Background TV", BACKGROUND_TV),
         _ => return Err("unknown launch mode".into()),
@@ -202,7 +207,7 @@ fn open_mode(
         navigation.push_str("document.documentElement.style.colorScheme = 'dark'; }); }");
     }
     WebviewWindowBuilder::new(
-        &app,
+        app,
         label,
         WebviewUrl::External(url.parse().map_err(|e| format!("invalid URL: {e}"))?),
     )
@@ -212,10 +217,21 @@ fn open_mode(
     .background_color(background)
     .initialization_script(navigation)
     .on_navigation(move |url| {
-        // A same-origin, local-only return action. No remote IPC permission is needed.
-        if allowed_url(label, url) && url.path() == BACK_PATH {
+        // These fixed paths are consumed locally and grant no remote IPC.
+        if allowed_url(label, url) && matches!(url.path(), BACK_PATH | SWITCH_PATH) {
+            let switch = url.path() == SWITCH_PATH;
+            let palette = palette.clone();
             let app = handle.clone();
             let _ = handle.run_on_main_thread(move || {
+                if switch {
+                    let other = if label == "family-hq" { "tv" } else { "family" };
+                    if show_mode(&app, other, palette).is_ok() {
+                        if let Some(window) = app.get_webview_window(label) {
+                            let _ = window.close();
+                        }
+                        return;
+                    }
+                }
                 if let Some(window) = app.get_webview_window(label) {
                     let _ = window.close();
                 }

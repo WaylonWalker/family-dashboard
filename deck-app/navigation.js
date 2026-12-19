@@ -37,13 +37,14 @@
     (el.matches("input") && ["text","search","url","tel","email","password","number"].includes(el.type))
   );
   let keyboard = null;
+  let menu = null;
   let highlighted = null;
 
   function active() {
     return keyboard ? keyboard.root.activeElement : document.activeElement;
   }
   function candidates() {
-    return [...(keyboard ? keyboard.root : document).querySelectorAll(selector)]
+    return [...(keyboard ? keyboard.root : menu || document).querySelectorAll(selector)]
       .filter(el => {
         const box = el.getBoundingClientRect();
         const style = getComputedStyle(el);
@@ -238,8 +239,56 @@
       else player.play().catch(() => {});
     }
   }
+  function toggleMenu() {
+    if (!kiosk || !document.body) return;
+    if (keyboard) closeKeyboard();
+    if (menu) {
+      menu.close();
+      return;
+    }
+    const dialog = document.createElement("dialog");
+    const previous = document.activeElement;
+    dialog.setAttribute("aria-labelledby", "family-deck-menu-title");
+    Object.assign(dialog.style, {
+      background: "#182538", color: "#fff", border: "1px solid #64748b",
+      borderRadius: "16px", padding: "24px", width: "min(80vw, 420px)",
+      font: "18px system-ui", boxShadow: "0 0 0 100vmax #0009"
+    });
+    const title = document.createElement("h2");
+    title.id = "family-deck-menu-title";
+    title.textContent = "Family HQ Deck";
+    dialog.append(title);
+    const options = [
+      ["Resume", () => dialog.close()],
+      [location.hostname === "tv.wayl.one" ? "Switch to Family HQ" : "Switch to Background TV",
+        () => location.assign(location.origin + "/__family_hq_deck_switch")],
+      ["Start menu", () => location.assign(location.origin + "/__family_hq_deck_back")]
+    ];
+    for (const [label, choose] of options) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = label;
+      Object.assign(button.style, {
+        display: "block", width: "100%", minHeight: "48px", marginTop: "12px",
+        background: "#334155", color: "#fff", border: "1px solid #64748b",
+        borderRadius: "8px", padding: "8px", font: "inherit"
+      });
+      button.addEventListener("click", choose);
+      dialog.append(button);
+    }
+    dialog.addEventListener("close", () => {
+      menu = null;
+      dialog.remove();
+      if (previous?.isConnected) focus(previous);
+    }, { once: true });
+    document.body.append(dialog);
+    menu = dialog;
+    dialog.showModal();
+    focus(dialog.querySelector("button"));
+  }
   function back() {
     if (keyboard) { closeKeyboard(); return; }
+    if (menu) { menu.close(); return; }
     if (kiosk) location.assign(location.origin + "/__family_hq_deck_back");
   }
   function action(name) {
@@ -247,10 +296,11 @@
     else if (["scrollup","scrolldown","scrollleft","scrollright"].includes(name)) scroll(name.slice(6));
     else if (name === "activate") activate();
     else if (name === "back") back();
+    else if (name === "menu") toggleMenu();
     else if (name === "previous") sequential(-1);
     else if (name === "next") sequential(1);
-    else if (name === "keyboard") keyboard ? closeKeyboard() : openKeyboard(active());
-    else if (name === "playpause" && !keyboard) playPause();
+    else if (name === "keyboard" && !menu) keyboard ? closeKeyboard() : openKeyboard(active());
+    else if (name === "playpause" && !keyboard && !menu) playPause();
   }
   window.__familyHQDeckInput = action;
   document.addEventListener("keydown", event => {
@@ -258,13 +308,14 @@
     const current = active();
     let name;
     if (event.key === "Escape") name = "back";
+    else if (kiosk && event.key === "F1") name = "menu";
     else if (event.key === "F2") name = "keyboard";
     else if (event.key === "MediaPlayPause") name = "playpause";
     else if (event.key.startsWith("Arrow") && (keyboard ||
       !current?.matches("input, textarea, select, [contenteditable=true]"))) name = event.key.slice(5).toLowerCase();
     else if (keyboard && event.key === "Tab") name = event.shiftKey ? "previous" : "next";
     else if (event.key === "Enter" && !candidates().includes(current) && !textInput(current)) name = "activate";
-    if (!name || (event.repeat && ["back","keyboard","playpause"].includes(name))) return;
+    if (!name || (event.repeat && ["back","menu","keyboard","playpause"].includes(name))) return;
     event.preventDefault();
     action(name);
   });
