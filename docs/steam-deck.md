@@ -75,8 +75,9 @@ for the separate activation, rollback and launcher commands.
 2. Validate the implemented single-AppImage staging/activation/rollback
    protocol on Deck hardware. Add a launch-health check, update polling and
    secure launcher self-replacement; preserve the high-water mark.
-3. Provide an installer and uninstall entry, Steam shortcuts, artwork, and
-   private profile/settings. Confirm installation and playback on SteamOS.
+3. Validate the standalone downloadable bootstrap, desktop entry and managed
+   update flow on SteamOS. Add an uninstall action that preserves user data.
+   No Steam registration, library changes or Steamworks integration.
 4. Add a user service with dock transition debouncing, display enrollment,
    safe idle checks and launch/exit semantics. Do not interrupt active games.
 5. Extend paired-device management with narrowly scoped signed-release version

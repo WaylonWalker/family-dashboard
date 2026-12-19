@@ -123,22 +123,61 @@ func verifyManifest(data, signature, key []byte) (releaseManifest, error) {
 // stageRelease authenticates the manifest before contacting the artifact URL.
 // The archive stays inert: no extraction, activation or execution happens here.
 // Activation independently verifies the preserved manifest, signature and archive.
-func stageRelease(ctx context.Context, client *http.Client, manifestURL, signatureURL string, key []byte, dir string) (string, error) {
+type verifiedRelease struct {
+	manifest  releaseManifest
+	data      []byte
+	signature []byte
+}
+
+func fetchVerifiedRelease(ctx context.Context, client *http.Client, manifestURL, signatureURL string, key []byte) (verifiedRelease, error) {
+	var release verifiedRelease
 	data, err := fetchReleaseText(ctx, client, manifestURL, maxManifestBytes)
 	if err != nil {
-		return "", err
+		return release, err
 	}
 	sigText, err := fetchReleaseText(ctx, client, signatureURL, 1024)
 	if err != nil {
-		return "", err
+		return release, err
 	}
+	return validateReleaseMetadata(data, sigText, key)
+}
+
+func validateReleaseMetadata(data, sigText, key []byte) (verifiedRelease, error) {
+	var release verifiedRelease
 	signature, err := decodeBase64(sigText)
 	if err != nil {
-		return "", fmt.Errorf("malformed release signature: %w", err)
+		return release, fmt.Errorf("malformed release signature: %w", err)
 	}
 	manifest, err := verifyManifest(data, signature, key)
 	if err != nil {
+		return release, err
+	}
+	return verifiedRelease{manifest: manifest, data: data, signature: sigText}, nil
+}
+
+func stageRelease(ctx context.Context, client *http.Client, manifestURL, signatureURL string, key []byte, dir string) (string, error) {
+	release, err := fetchVerifiedRelease(ctx, client, manifestURL, signatureURL, key)
+	if err != nil {
 		return "", err
+	}
+	return stageVerifiedRelease(ctx, client, release, key, dir)
+}
+
+func stageVerifiedRelease(ctx context.Context, client *http.Client, release verifiedRelease, key []byte, dir string) (string, error) {
+	return stageArtifact(release, key, dir, func() (io.ReadCloser, error) {
+		return requestRelease(ctx, client, release.manifest.URL)
+	})
+}
+
+func stageArtifact(release verifiedRelease, key []byte, dir string, open func() (io.ReadCloser, error)) (string, error) {
+	manifest, data, sigText := release.manifest, release.data, release.signature
+	path := filepath.Join(dir, manifest.Version+"-"+manifest.SHA256)
+	// Avoid re-downloading a complete, verified artifact on every launch.
+	if existing, err := stagedManifest(path, key); err == nil && existing == manifest {
+		if f, err := verifiedArchive(path, existing); err == nil {
+			f.Close()
+			return filepath.Join(path, "release.tar.gz"), nil
+		}
 	}
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return "", err
@@ -155,7 +194,7 @@ func stageRelease(ctx context.Context, client *http.Client, manifestURL, signatu
 		return "", err
 	}
 	defer tmp.Close()
-	body, err := requestRelease(ctx, client, manifest.URL)
+	body, err := open()
 	if err != nil {
 		return "", err
 	}
@@ -180,7 +219,6 @@ func stageRelease(ctx context.Context, client *http.Client, manifestURL, signatu
 	if err := os.WriteFile(filepath.Join(tmpDir, "manifest.sig"), sigText, 0600); err != nil {
 		return "", err
 	}
-	path := filepath.Join(dir, manifest.Version+"-"+manifest.SHA256)
 	if err := os.Rename(tmpDir, path); err != nil {
 		// Repeat staging is harmless if the earlier package still verifies.
 		existing, existingErr := stagedManifest(path, key)

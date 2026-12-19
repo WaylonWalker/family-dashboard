@@ -10,12 +10,17 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
 
 func main() {
-	if err := run(os.Args[1:]); err != nil {
+	args := os.Args[1:]
+	if len(args) == 0 && filepath.Base(os.Args[0]) == "family-hq-deck-install" {
+		args = []string{"install"}
+	}
+	if err := run(args); err != nil {
 		fmt.Fprintln(os.Stderr, "family-hq-deck:", err)
 		os.Exit(1)
 	}
@@ -23,7 +28,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: family-hq-deck displays | stage-release | activate-release | rollback | launch")
+		return errors.New("usage: family-hq-deck install | launch-managed | update | displays | stage-release | activate-release | rollback | launch")
 	}
 	switch args[0] {
 	case "displays":
@@ -75,6 +80,100 @@ func run(args []string) error {
 		}
 		fmt.Println(path)
 		return nil
+	case "install", "launch-managed", "update":
+		fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
+		root := fs.String("dir", "", "private installation root")
+		var desktopDir, manifest, signature, keyFile *string
+		var stageOnly *bool
+		if args[0] == "install" {
+			desktopDir = fs.String("desktop-dir", "", "user desktop entry directory")
+			manifest = fs.String("manifest", "", "developer override: HTTPS manifest URL")
+			signature = fs.String("signature", "", "developer override: HTTPS signature URL")
+			keyFile = fs.String("public-key-file", "", "developer override: trusted public key file")
+		}
+		if args[0] == "update" {
+			stageOnly = fs.Bool("stage-only", false, "download without activating")
+		}
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if args[0] != "launch-managed" && fs.NArg() != 0 {
+			return errors.New("unexpected positional arguments")
+		}
+		if *root == "" {
+			var err error
+			*root, err = defaultInstallRoot()
+			if err != nil {
+				return err
+			}
+		}
+		switch args[0] {
+		case "install":
+			if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" || os.Geteuid() == 0 {
+				return errors.New("install as a normal Linux x86-64 desktop user, not root")
+			}
+			config := managedConfig{PublicKey: bootstrapPublicKey, ManifestURL: bootstrapManifestURL, SignatureURL: bootstrapSignatureURL}
+			if *manifest != "" || *signature != "" || *keyFile != "" {
+				if bootstrapPublicKey != "" || bootstrapManifestURL != "" || bootstrapSignatureURL != "" {
+					return errors.New("release bootstrap has a pinned key and endpoints; overrides are disabled")
+				}
+				if *manifest == "" || *signature == "" || *keyFile == "" {
+					return errors.New("developer install requires manifest, signature and public key file together")
+				}
+				key, err := os.ReadFile(*keyFile)
+				if err != nil {
+					return err
+				}
+				config = managedConfig{PublicKey: strings.TrimSpace(string(key)), ManifestURL: *manifest, SignatureURL: *signature}
+			}
+			if *desktopDir == "" {
+				data, err := defaultDataHome()
+				if err != nil {
+					return err
+				}
+				*desktopDir = filepath.Join(data, "applications")
+			}
+			source, err := os.Executable()
+			if err != nil {
+				return err
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+			defer cancel()
+			if err := installManaged(ctx, releaseClient(), *root, *desktopDir, source, config, bootstrapPayloadFS()); err != nil {
+				return err
+			}
+			fmt.Println("Family HQ Deck installed. Open it from your desktop application menu.")
+			return nil
+		case "launch-managed":
+			return launchManaged(*root, fs.Args())
+		default:
+			config, err := readManagedConfig(*root)
+			if err != nil {
+				return err
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+			defer cancel()
+			path, err := stageNewerRelease(ctx, releaseClient(), *root, config)
+			if err != nil {
+				return err
+			}
+			if *stageOnly {
+				if path != "" {
+					fmt.Println(path)
+				}
+				return nil
+			}
+			installed, err := applyStagedRelease(*root, config)
+			if err != nil {
+				return fmt.Errorf("update remains staged: %w", err)
+			}
+			if installed == "" {
+				fmt.Println("No newer release to apply.")
+			} else {
+				fmt.Println(installed)
+			}
+			return nil
+		}
 	case "activate-release", "rollback", "launch":
 		fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
 		root := fs.String("dir", "", "private installation root")
@@ -135,7 +234,7 @@ func decodeBase64(data []byte) ([]byte, error) {
 	return base64.StdEncoding.DecodeString(strings.TrimSpace(string(data)))
 }
 
-func defaultInstallRoot() (string, error) {
+func defaultDataHome() (string, error) {
 	base := os.Getenv("XDG_DATA_HOME")
 	if base == "" {
 		home, err := os.UserHomeDir()
@@ -143,6 +242,14 @@ func defaultInstallRoot() (string, error) {
 			return "", err
 		}
 		base = filepath.Join(home, ".local", "share")
+	}
+	return base, nil
+}
+
+func defaultInstallRoot() (string, error) {
+	base, err := defaultDataHome()
+	if err != nil {
+		return "", err
 	}
 	return filepath.Join(base, "family-hq"), nil
 }
