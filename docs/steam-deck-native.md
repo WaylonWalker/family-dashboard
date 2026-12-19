@@ -271,3 +271,9 @@ same local uninstall script as the download page.
 The theme selector can apply one palette to the launcher and both kiosk
 windows. It affects the Deck's web chrome locally and leaves the services'
 stored preferences and Background TV's server-generated graphics alone.
+
+When either kiosk is open, press the controller's **Menu (☰)** button or
+**F1** to open the Deck menu. **Resume** dismisses it without reloading the
+kiosk. You can also switch directly to the other kiosk or return to the start
+menu. If a Steam Input layout sends keyboard keys instead of gamepad buttons,
+bind its Menu button to **F1**.
