@@ -1,0 +1,70 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: family-deck-releases
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: family-deck-releases
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: family-deck-releases
+    spec:
+      automountServiceAccountToken: false
+      imagePullSecrets:
+        - name: registry-pull
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: releases
+          image: registry.wayl.one/family-deck-releases:0.1.0@sha256:4e10dd68ac6dd8e979b999647f82a1840b6f13b62f71200792e1f7e8580aa9aa
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /deck/install.sh
+              port: http
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: family-deck-releases
+spec:
+  selector:
+    app.kubernetes.io/name: family-deck-releases
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: family-deck-releases-ingress
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: family-deck-releases
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+      ports:
+        - protocol: TCP
+          port: 8080

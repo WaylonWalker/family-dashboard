@@ -12,7 +12,7 @@ cargo tauri build --manifest-path src-tauri/Cargo.toml
 just check
 ```
 
-The standalone bootstrap, desktop entry, signed release staging, atomic activation, explicit rollback and background update checks are implemented. A development AppImage/installer build is wired into CI. Production release publication, user service, dock automation, and hotkeys are not implemented yet. Steam registration, Steamworks and Steam library modifications are deliberately out of scope. PlatGo's `dist-template/install` and `dist-template/update.sh` provide the reference flow: install under the user's home, stage and validate the new package, retain a backup during directory replacement, and restore it if activation fails. The Family HQ Go companion already verifies signed releases and stages authenticated downloads; those pieces should become the native installer's trust and staging boundary.
+The standalone bootstrap, desktop entry, signed release staging, atomic activation, explicit rollback and background update checks are implemented. A development AppImage/installer build is wired into CI. The production downloads use a dedicated static release container. User service, dock automation, and hotkeys are not implemented yet. Steam registration, Steamworks and Steam library modifications are deliberately out of scope. PlatGo's `dist-template/install` and `dist-template/update.sh` provide the reference flow: install under the user's home, stage and validate the new package, retain a backup during directory replacement, and restore it if activation fails. The Family HQ Go companion already verifies signed releases and stages authenticated downloads; those pieces should become the native installer's trust and staging boundary.
 
 ## Steam Deck validation still required
 
@@ -37,8 +37,8 @@ by an authorized publisher):
 
 ```sh
 archive=$(family-hq-deck stage-release \
-  --manifest https://family.waylonwalker.com/releases/latest.json \
-  --signature https://family.waylonwalker.com/releases/latest.json.sig \
+  --manifest https://family.waylonwalker.com/deck/latest.json \
+  --signature https://family.waylonwalker.com/deck/latest.json.sig \
   --public-key-file ~/.config/family-hq/release.pub)
 family-hq-deck activate-release --staged "$(dirname "$archive")" \
   --public-key-file ~/.config/family-hq/release.pub
@@ -137,7 +137,7 @@ it has been configured:
 ```sh
 bash scripts/build-deck-release.sh 0.1.0 \
   /path/to/Family-HQ-Deck.AppImage \
-  https://family.waylonwalker.com/releases \
+  https://family.waylonwalker.com/deck \
   ~/.config/family-hq-release/release.private \
   ~/.config/family-hq-release/release.pub \
   dist/deck-release-0.1.0
@@ -154,6 +154,21 @@ For a new release, bump the Tauri version and pass the same stable
 major.minor.patch version to the builder. Keep the same release key and
 URL. A newer signed archive becomes available only after publishing the
 new metadata.
+
+Production installation:
+
+```sh
+curl -fsS https://family.waylonwalker.com/deck/install.sh -o install.sh
+sh install.sh
+```
+
+For production publication, use `scripts/build-deck-site.sh VERSION APPIMAGE PRIVATE_KEY PUBLIC_KEY NEW_CONTEXT_DIR`.
+Build its Containerfile, push to `registry.wayl.one/family-deck-releases`,
+and pin the registry digest in `k8s/deck-releases.yaml`. Argo CD serves the
+container through the public `/deck/` ingress routes. Carry earlier versioned
+archives and bootstraps into later container contexts so an installer or
+manifest fetched just before a rollout can still download its version.
+Only the public key belongs in the container context.
 
 The native CI workflow creates an **offline development installer**, signed
 with a disposable key and pinned to `https://example.invalid/family-hq-deck`.

@@ -9,6 +9,12 @@ spec:
   tls:
     secretName: family-dashboard-tls
   routes:
+    - match: "Host(`family.waylonwalker.com`) && PathPrefix(`/deck/`)"
+      kind: Rule
+      priority: 110
+      services:
+        - name: family-deck-releases
+          port: http
     - match: "(Host(`family.wayl.one`) || Host(`fam.wayl.one`) || Host(`family.waylonwalker.com`) || Host(`fam.waylonwalker.com`)) && (Path(`/`) || Path(`/og`) || Path(`/favicon.ico`) || Path(`/home.js`) || Path(`/manifest.webmanifest`) || Path(`/sw.js`) || PathPrefix(`/icons/`) || PathPrefix(`/kiosk`) || Path(`/style.css`) || Path(`/app.js`) || Path(`/pair-qr.js`))"
       kind: Rule
       priority: 100
@@ -33,6 +39,12 @@ metadata:
 spec:
   entryPoints: [web]
   routes:
+    - match: "Host(`family.waylonwalker.com`) && PathPrefix(`/deck/`)"
+      kind: Rule
+      priority: 110
+      services:
+        - name: family-deck-releases
+          port: http
     - match: "(Host(`family.wayl.one`) || Host(`fam.wayl.one`) || Host(`family.waylonwalker.com`) || Host(`fam.waylonwalker.com`)) && (Path(`/`) || Path(`/og`) || Path(`/favicon.ico`) || Path(`/home.js`) || Path(`/manifest.webmanifest`) || Path(`/sw.js`) || PathPrefix(`/icons/`) || PathPrefix(`/kiosk`) || Path(`/style.css`) || Path(`/app.js`) || Path(`/pair-qr.js`))"
       kind: Rule
       priority: 100
