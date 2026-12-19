@@ -1176,3 +1176,8 @@ body[data-kiosk="true"] .panel-footer{min-height:28px;padding-top:6px}
   .celebration-header .celebration-kicker,.celebration-header .celebration-subtitle{display:none}
   .celebration-header .holiday-copy h2{font-size:17px;line-height:1.1}
 }
+
+body.deck-camera-monitor #feature-panel{position:fixed;inset:0;z-index:40;margin:0;padding:clamp(10px,2vmin,22px);border-radius:0}
+body.deck-camera-monitor #feature-panel .feature-bottom,body.deck-camera-monitor #feature-panel .feature-header{display:none}
+body.deck-camera-monitor #feature-window,body.deck-camera-monitor #pane-cameras{flex:1;min-height:0;max-height:none}
+body.deck-camera-monitor .camera-grid{flex:1;min-height:0;max-height:none}

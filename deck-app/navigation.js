@@ -28,6 +28,7 @@
   }
   const launcher = (location.protocol === "tauri:" && location.hostname === "localhost")
     || (["http:", "https:"].includes(location.protocol) && location.hostname === "tauri.localhost");
+  const tv = location.origin === "https://tv.wayl.one" && location.pathname === "/kiosk";
   const kiosk = ["https://family.waylonwalker.com", "https://tv.wayl.one"].includes(location.origin);
   if (window !== window.top || (!launcher && !kiosk) || window.__familyHQDeckInput) return;
 
@@ -59,8 +60,11 @@
   function active() {
     return keyboard ? keyboard.root.activeElement : document.activeElement;
   }
+  function tvPanel() {
+    return tv ? document.querySelector("#family-rail:not([hidden])") : null;
+  }
   function candidates() {
-    return [...(keyboard ? keyboard.root : menu || document).querySelectorAll(selector)]
+    return [...(keyboard ? keyboard.root : menu || tvPanel() || document).querySelectorAll(selector)]
       .filter(el => {
         const box = el.getBoundingClientRect();
         const style = getComputedStyle(el);
@@ -288,6 +292,7 @@
       ["Resume", () => dialog.close()],
       [location.hostname === "tv.wayl.one" ? "Switch to Family HQ" : "Switch to Background TV",
         () => location.assign(location.origin + "/__family_hq_deck_switch")],
+      ...(!window.__familyHQDeckCameras ? [["Cameras", () => location.assign(location.origin + "/__family_hq_deck_cameras")]] : []),
       ["Start menu", () => location.assign(location.origin + "/__family_hq_deck_back")]
     ];
     for (const [label, choose] of options) {
@@ -325,6 +330,7 @@
     summary.textContent = "Changelog";
     changelog.append(summary);
     const releases = [
+      ["0.1.4", "Added TV transport controls, Cameras, and shared sensor and departure alerts."],
       ["0.1.3", "Added the kiosk menu, direct app switching, and in-app update checks."],
       ["0.1.2", "Added the launcher version, shared palettes, and darker kiosk loading screens."],
       ["0.1.1", "Fixed reopening a paired Background TV kiosk."]
@@ -352,7 +358,20 @@
     if (menu) { menu.close(); return; }
     if (kiosk) location.assign(location.origin + "/__family_hq_deck_back");
   }
-  function action(name) {
+  function action(name, strength = 1) {
+    if (window.__familyHQDeckCameras && !menu && !keyboard &&
+        !window.dispatchEvent(new CustomEvent("family-hq-deck-camera-control", { cancelable: true, detail: { action: name, strength } }))) return;
+    if (tv && !menu && !keyboard && (name === "panel" || (name === "back" && tvPanel()) ||
+        (!tvPanel() && ["activate", "playpause", "mute", "left", "right", "up", "down", "scrubleft", "scrubright"].includes(name)))) {
+      window.dispatchEvent(new CustomEvent("family-hq-deck-tv-control", {
+        cancelable: true, detail: { action: name === "activate" ? "playpause" : name, strength }
+      }));
+      return;
+    }
+    if (name === "panel") {
+      toggleMenu();
+      return;
+    }
     if (["up","down","left","right"].includes(name)) move(name);
     else if (["scrollup","scrolldown","scrollleft","scrollright"].includes(name)) scroll(name.slice(6));
     else if (name === "activate") activate();
@@ -371,12 +390,14 @@
     if (event.key === "Escape") name = "back";
     else if (kiosk && event.key === "F1") name = "menu";
     else if (event.key === "F2") name = "keyboard";
-    else if (event.key === "MediaPlayPause") name = "playpause";
+    else if (event.key === "F3") name = "panel";
+    else if (event.key === "MediaPlayPause" || (tv && (event.key === "Enter" || event.key === " ") && !menu && !keyboard && !tvPanel())) name = "playpause";
+    else if (tv && event.key.toLowerCase() === "m") name = "mute";
     else if (event.key.startsWith("Arrow") && (keyboard ||
       !current?.matches("input, textarea, select, [contenteditable=true]"))) name = event.key.slice(5).toLowerCase();
     else if (keyboard && event.key === "Tab") name = event.shiftKey ? "previous" : "next";
     else if (event.key === "Enter" && !candidates().includes(current) && !textInput(current)) name = "activate";
-    if (!name || (event.repeat && ["back","menu","keyboard","playpause"].includes(name))) return;
+    if (!name || (event.repeat && ["back","menu","panel","keyboard","playpause"].includes(name))) return;
     event.preventDefault();
     action(name);
   });

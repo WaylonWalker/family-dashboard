@@ -3,6 +3,8 @@
   'use strict';
   var root = document.documentElement;
   var body = document.body;
+  var deckCameras = window.__familyHQDeckCameras === true;
+  if (deckCameras) body.classList.add('deck-camera-monitor');
   var panel = document.getElementById('feature-window');
   var sharedCalendar = document.querySelector('.calendar');
   var sharedTaskPane = document.getElementById('pane-tasks');
@@ -1172,12 +1174,15 @@
         cameraTile.addEventListener('click', function (event) {
           var target = event.target;
           if (target && target.closest && target.closest('a,button,input,select,textarea')) return;
-          flipCameraTile(cameraTile);
+          if (deckCameras) {
+            var visible = cameraTile.querySelector('.camera-face-front');
+            if (visible && Number.isInteger(visible._cameraIndex)) openRemoteCamera(visible._cameraIndex, true);
+          } else flipCameraTile(cameraTile);
         });
         cameraTile.addEventListener('keydown', function (event) {
           if (event.key === 'Enter' || event.key === ' ') {
             event.preventDefault();
-            flipCameraTile(cameraTile);
+            cameraTile.click();
           }
         });
       })(tile);
@@ -1392,7 +1397,7 @@
   }
   function show(index, manual) {
     var previous = active;
-    active = (index + panes.length) % panes.length;
+    active = deckCameras ? 2 : (index + panes.length) % panes.length;
     if (active === previous) {
       if (manual) pause();
       return;
@@ -1837,6 +1842,25 @@
       sendKioskDisplayAction(action, status).catch(function () {});
     });
   });
+  if (deckCameras) {
+    show(2, true);
+    window.addEventListener('family-hq-deck-camera-control', function (event) {
+      if (remoteCameraOverlay.hidden) return;
+      var action = event.detail.action;
+      var video = remoteCameraFace.querySelector('video');
+      if (action === 'back') closeRemoteCamera();
+      else if (action === 'left' || action === 'right') showRemoteCamera(remoteCameraIndex + (action === 'left' ? -1 : 1));
+      else if (action === 'activate' && video) {
+        if (video.paused) video.play().catch(function () {});
+        else video.pause();
+      } else if ((action === 'scrubleft' || action === 'scrubright') && video && !video.seeking && video.seekable.length) {
+        var range = video.seekable.length - 1;
+        var delta = (action === 'scrubleft' ? -1 : 1) * Math.max(.2, 3 * event.detail.strength);
+        video.currentTime = Math.min(video.seekable.end(range), Math.max(video.seekable.start(range), video.currentTime + delta));
+      } else return;
+      event.preventDefault();
+    });
+  }
   refreshHint();
   if ('serviceWorker' in navigator && window.isSecureContext) {
     navigator.serviceWorker.register('/sw.js').catch(function () {

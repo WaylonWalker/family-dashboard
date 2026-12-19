@@ -283,3 +283,18 @@ After the paired dashboard has opened, its latest snapshot can flag a sensor
 warning or an upcoming departure. These alerts expire locally and stop
 refreshing when the dashboard closes. A recent alert can also appear in
 Background TV's Deck menu.
+
+
+The **Cameras** tile opens the paired Family HQ grid. Select a camera to open
+its live view. In that view, use **A** to pause or resume and **Left/Right** to
+change cameras. The triggers scrub within the stream's seekable window when
+available. **B** returns to the grid.
+
+In Background TV, **A** plays or pauses, **X** opens a Family HQ sidebar, **Y** mutes, **B** goes back, and
+the D-pad adjusts volume or skips clips. **Left** restarts the current clip
+or goes to the previous clip when already near its start. Trigger pressure
+controls scrubbing speed. The sidebar resizes the video and shows the clock, alerts, and app shortcuts. **F3** also opens it. Local transport changes affect this Deck. A new
+remote display command can return it to linked playback.
+
+The paired Family HQ alert feed runs while the Deck client is open. Kiosks
+and the launcher show active sensor warnings and departures within 20 minutes.

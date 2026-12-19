@@ -8,11 +8,15 @@ use tauri::{webview::Color, Manager, WebviewUrl, WebviewWindowBuilder};
 mod controller;
 
 struct HomeBrief(Mutex<String>);
+struct DeckAlerts(Mutex<(bool, u64)>);
+const ALERTS: &str = include_str!("../../deck-app/alerts.js");
+const ALERT_FEED: &str = include_str!("../../deck-app/alert-feed.js");
 
 const FAMILY_HQ: &str = "https://family.waylonwalker.com/kiosk";
 // The pairing route also redirects an already paired display to its named kiosk.
 const BACKGROUND_TV: &str = "https://tv.wayl.one/pair";
 const NAVIGATION: &str = include_str!("../../deck-app/navigation.js");
+const CAMERAS_PATH: &str = "/__family_hq_deck_cameras";
 const BACK_PATH: &str = "/__family_hq_deck_back";
 const SWITCH_PATH: &str = "/__family_hq_deck_switch";
 const BRIEF_PATH: &str = "/__family_hq_deck_brief";
@@ -26,7 +30,7 @@ fn allowed_url(label: &str, url: &tauri::Url) -> bool {
                 || (matches!(url.scheme(), "http" | "https")
                     && url.host_str() == Some("tauri.localhost"))
         }
-        "family-hq" => {
+        "family-hq" | "cameras" | "deck-alerts" => {
             url.scheme() == "https"
                 && url.host_str() == Some("family.waylonwalker.com")
                 && url.port().is_none()
@@ -109,6 +113,7 @@ fn uninstall(app: tauri::AppHandle, window: tauri::WebviewWindow) -> Result<(), 
     }
     if app.get_webview_window("family-hq").is_some()
         || app.get_webview_window("background-tv").is_some()
+        || app.get_webview_window("cameras").is_some()
     {
         return Err("Return from the open kiosk before uninstalling.".into());
     }
@@ -168,6 +173,7 @@ fn show_mode(app: &tauri::AppHandle, mode: &str, palette: Option<String>) -> Res
     let (label, title, url) = match mode {
         "family" => ("family-hq", "Family HQ", FAMILY_HQ),
         "tv" => ("background-tv", "Background TV", BACKGROUND_TV),
+        "cameras" => ("cameras", "Cameras", FAMILY_HQ),
         _ => return Err("unknown launch mode".into()),
     };
     if let Some(window) = app.get_webview_window(label) {
@@ -183,7 +189,13 @@ fn show_mode(app: &tauri::AppHandle, mode: &str, palette: Option<String>) -> Res
         env!("CARGO_PKG_VERSION"),
         NAVIGATION
     );
-    if label == "family-hq" {
+    navigation.push_str("\n");
+    navigation.push_str(ALERTS);
+    if label == "cameras" {
+        navigation
+            .push_str("\nObject.defineProperty(window, '__familyHQDeckCameras', { value: true });");
+    }
+    if matches!(label, "family-hq" | "cameras") {
         navigation.push_str("\n");
         navigation.push_str(BRIEF);
     }
@@ -246,12 +258,18 @@ fn show_mode(app: &tauri::AppHandle, mode: &str, palette: Option<String>) -> Res
         if load.event() == tauri::webview::PageLoadEvent::Finished
             && !loaded.swap(true, Ordering::AcqRel)
         {
+            if let Ok(state) = window.state::<DeckAlerts>().0.lock() {
+                send_alerts(&window, *state);
+            }
             let _ = window.show();
             let _ = window.set_focus();
         }
     })
     .on_navigation(move |url| {
-        if label == "family-hq" && allowed_url(label, url) && url.path() == BRIEF_PATH {
+        if matches!(label, "family-hq" | "cameras")
+            && allowed_url(label, url)
+            && url.path() == BRIEF_PATH
+        {
             let mut fields = Vec::new();
             for (key, value) in url.query_pairs() {
                 if matches!(
@@ -307,17 +325,21 @@ fn show_mode(app: &tauri::AppHandle, mode: &str, palette: Option<String>) -> Res
             });
             return false;
         }
-        if allowed_url(label, url) && matches!(url.path(), BACK_PATH | SWITCH_PATH) {
-            let switch = url.path() == SWITCH_PATH;
+        if allowed_url(label, url) && matches!(url.path(), BACK_PATH | SWITCH_PATH | CAMERAS_PATH) {
+            let switch = match url.path() {
+                CAMERAS_PATH => Some("cameras"),
+                SWITCH_PATH if label == "background-tv" => Some("family"),
+                SWITCH_PATH => Some("tv"),
+                _ => None,
+            };
             let palette = palette.clone();
             let app = handle.clone();
             let _ = handle.run_on_main_thread(move || {
-                if switch {
+                if let Some(other) = switch {
                     if let Some(main) = app.get_webview_window("main") {
                         let _ = main.show();
                         let _ = main.set_focus();
                     }
-                    let other = if label == "family-hq" { "tv" } else { "family" };
                     if show_mode(&app, other, palette).is_ok() {
                         if let Some(window) = app.get_webview_window(label) {
                             let _ = window.close();
@@ -357,14 +379,80 @@ fn show_mode(app: &tauri::AppHandle, mode: &str, palette: Option<String>) -> Res
     Ok(())
 }
 
+fn send_alerts(window: &tauri::WebviewWindow, (sensor, leave): (bool, u64)) {
+    if window
+        .url()
+        .is_ok_and(|url| allowed_url(window.label(), &url))
+    {
+        let _ = window.eval(format!(
+            "window.__familyHQDeckAlerts?.({{sensor:{sensor},leave:{leave}}})"
+        ));
+    }
+}
+
+fn start_alert_feed(app: &tauri::AppHandle) -> tauri::Result<()> {
+    let handle = app.clone();
+    WebviewWindowBuilder::new(
+        app,
+        "deck-alerts",
+        WebviewUrl::External(
+            "https://family.waylonwalker.com/kiosk/deck-status"
+                .parse()
+                .unwrap(),
+        ),
+    )
+    .visible(false)
+    .initialization_script(ALERT_FEED)
+    .on_navigation(move |url| {
+        if !allowed_url("deck-alerts", url) {
+            return false;
+        }
+        if url.path() == "/__family_hq_deck_alerts" {
+            let mut sensor = false;
+            let mut leave = 0;
+            for (key, value) in url.query_pairs() {
+                match key.as_ref() {
+                    "sensor" => sensor = value == "true",
+                    "leave" => leave = value.parse::<u64>().unwrap_or_default(),
+                    _ => {}
+                }
+            }
+            if let Ok(mut state) = handle.state::<DeckAlerts>().0.lock() {
+                *state = (sensor, leave);
+            }
+            for (label, window) in handle.webview_windows() {
+                if label != "deck-alerts" {
+                    send_alerts(&window, (sensor, leave));
+                }
+            }
+            return false;
+        }
+        url.path() == "/kiosk/deck-status"
+    })
+    .build()?;
+    Ok(())
+}
+
 fn main() {
     tauri::Builder::default()
         .manage(HomeBrief(Mutex::new(String::new())))
+        .manage(DeckAlerts(Mutex::new((false, 0))))
         .setup(|app| {
+            if let Some(main) = app.get_webview_window("main") {
+                let handle = app.handle().clone();
+                main.on_window_event(move |event| {
+                    if matches!(event, tauri::WindowEvent::Destroyed) {
+                        handle.exit(0);
+                    }
+                });
+            }
+            if let Err(error) = start_alert_feed(app.handle()) {
+                eprintln!("Deck alert feed: {error}");
+            }
             #[cfg(target_os = "linux")]
             {
                 let handle = app.handle().clone();
-                controller::start(move |action| {
+                controller::start(move |action, strength| {
                     let app = handle.clone();
                     // No actions are sent to background windows, other programs, or
                     // a redirected authentication site. The fixed action names
@@ -375,8 +463,9 @@ fn main() {
                                 && window.url().is_ok_and(|url| allowed_url(&label, &url))
                             {
                                 let _ = window.eval(format!(
-                                    "window.__familyHQDeckInput?.('{}')",
-                                    action.name()
+                                    "window.__familyHQDeckInput?.('{}', {} / 100)",
+                                    action.name(),
+                                    strength
                                 ));
                                 break;
                             }

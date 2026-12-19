@@ -1974,6 +1974,45 @@ func recentPersonEvent(receivedAt, now time.Time) bool {
 	return !receivedAt.IsZero() && !now.Before(receivedAt) && now.Sub(receivedAt) <= personAlertLifetime
 }
 
+// deckStatus supplies only alert categories and times to a paired Deck.
+func (a *app) deckStatus(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	securityHeaders(w)
+	if !a.frame(r) {
+		http.Error(w, "Pair Family HQ to receive display alerts", http.StatusForbidden)
+		return
+	}
+	now := a.now()
+	page := a.pageContext(r.Context(), now)
+	var leave time.Time
+	addDeparture := func(raw string) {
+		t, err := time.Parse(time.RFC3339, raw)
+		if err == nil && t.After(now.Add(-time.Minute)) && t.Before(now.Add(20*time.Minute)) && (leave.IsZero() || t.Before(leave)) {
+			leave = t
+		}
+	}
+	if page.NextUp != nil {
+		addDeparture(page.NextUp.LeaveAt)
+	}
+	for _, card := range page.SchoolCards {
+		if !page.SchoolAfternoon {
+			addDeparture(card.LeaveAt)
+		}
+		if card.PickupAlert {
+			addDeparture(card.PickupAt)
+		}
+	}
+	a.frigateMu.Lock()
+	sensorWarning := len(a.frigateActive) > 0
+	a.frigateMu.Unlock()
+	var leaveAt int64
+	if !leave.IsZero() {
+		leaveAt = leave.UnixMilli()
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = fmt.Fprintf(w, `<!doctype html><html lang="en"><title>Family HQ display alerts</title><body data-deck-status="1" data-sensor="%t" data-leave-at="%d"></body></html>`, sensorWarning, leaveAt)
+}
+
 func (a *app) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
@@ -1996,6 +2035,7 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("GET /api/essentials/cameras", a.requireDashboardReader(a.essentialsCameras))
 	mux.HandleFunc("GET /api/essentials/cameras/{camera}/snapshot", a.requireDashboardReader(a.essentialsCameraSnapshot))
 	mux.HandleFunc("GET /api/essentials/cameras/{camera}/live", a.requireDashboardReader(a.essentialsCameraLive))
+	mux.HandleFunc("GET /kiosk/deck-status", a.deckStatus)
 	mux.HandleFunc("GET /kiosk/api/essentials/sensors", a.requireDashboardReader(a.essentialsSensors))
 	mux.HandleFunc("GET /kiosk/api/essentials/cameras", a.requireDashboardReader(a.essentialsCameras))
 	mux.HandleFunc("GET /kiosk/api/essentials/cameras/{camera}/snapshot", a.requireDashboardReader(a.essentialsCameraSnapshot))

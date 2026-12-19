@@ -86,10 +86,7 @@ function applyBrief() {
     if (!palette.value && /^#[0-9a-f]{6}$/i.test(value)) root.style.setProperty(token, value);
     else root.style.removeProperty(token);
   }
-  const alert = document.querySelector("#brief");
-  const active = latestBrief?.alert && latestBrief.until > Date.now();
-  alert.hidden = !active;
-  alert.textContent = active ? latestBrief.alert : "";
+
 }
 window.__familyHQDeckBrief = snapshot => {
   latestBrief = snapshot;
