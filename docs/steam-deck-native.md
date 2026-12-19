@@ -247,3 +247,16 @@ to the trash. The separate WebView data and pairing stay available for reinstall
 curl -fsS https://family.waylonwalker.com/deck/uninstall.sh -o uninstall.sh
 sh uninstall.sh
 ```
+
+### Follow a Family HQ remote command
+
+In the existing Faro telemetry, filter on the `command_id` returned when a
+display command is queued. Look for `kiosk_control_queued` from the sender,
+then `remote_control_received` and either `remote_control_applied` or
+`remote_control_failed` from the kiosk. Deck WebViews include
+`client=family-hq-deck` and `client_version` on those events. An applied
+event confirms the UI applied the command. For a camera stream, look for
+the separate first-frame event to confirm that video actually arrived.
+
+Background TV uses its own playback heartbeat. It reports the active
+playback sequence, pause state, and displayed playback error separately.

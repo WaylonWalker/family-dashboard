@@ -38,6 +38,11 @@ fn open_mode(app: tauri::AppHandle, window: tauri::WebviewWindow, mode: String) 
     }
 
     let handle = app.clone();
+    let navigation = format!(
+        "Object.defineProperty(window, '__familyHQDeckVersion', {{ value: '{}' }});\n{}",
+        env!("CARGO_PKG_VERSION"),
+        NAVIGATION
+    );
     WebviewWindowBuilder::new(
         &app,
         label,
@@ -46,7 +51,7 @@ fn open_mode(app: tauri::AppHandle, window: tauri::WebviewWindow, mode: String) 
     .title(title)
     .inner_size(1280.0, 800.0)
     .fullscreen(true)
-    .initialization_script(NAVIGATION)
+    .initialization_script(navigation)
     .on_navigation(move |url| {
         // A same-origin, local-only return action. No remote IPC permission is needed.
         if allowed_url(label, url) && url.path() == BACK_PATH {

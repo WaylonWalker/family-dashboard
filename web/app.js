@@ -285,7 +285,13 @@
     try {
       var faro = window.__waylonFaro;
       if (faro && faro.api && typeof faro.api.pushEvent === 'function') {
-        faro.api.pushEvent(eventName, attributes || {});
+        var fields = Object.assign({}, attributes);
+        var deckVersion = window.__familyHQDeckVersion;
+        if (typeof deckVersion === 'string' && /^[0-9]+\.[0-9]+\.[0-9]+$/.test(deckVersion)) {
+          fields.client = 'family-hq-deck';
+          fields.client_version = deckVersion;
+        }
+        faro.api.pushEvent(eventName, fields);
       }
     } catch (error) { /* Browser telemetry must never interrupt the camera UI. */ }
   }
@@ -1732,7 +1738,17 @@
             event.action = 'panel-set';
             event.panel = 'weather';
           }
-          handleRemoteControl(event.action || '', event);
+          try {
+            handleRemoteControl(event.action || '', event);
+          } catch (error) {
+            if (isKiosk && event.command_id) {
+              recordTelemetry('remote_control_failed', {
+                action: event.action || '',
+                command_id: event.command_id
+              });
+            }
+            throw error;
+          }
           return;
         }
         if (event.kind === 'temperature' || event.kind === 'water') {
