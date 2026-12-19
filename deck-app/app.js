@@ -10,6 +10,7 @@ document.querySelectorAll("button[data-mode]").forEach((button) => {
   button.addEventListener("click", async () => {
     status.textContent = "";
     try {
+      status.textContent = "Opening " + button.querySelector("span").textContent + "…";
       await window.__TAURI__.core.invoke("open_mode", { mode: button.dataset.mode, palette: palette.value });
     } catch (error) {
       status.textContent = `Could not open app: ${error}`;
@@ -52,3 +53,52 @@ document.querySelector("#confirm-uninstall").addEventListener("click", async () 
     status.textContent = String(error);
   }
 });
+
+const home = document.querySelector("#home");
+const settings = document.querySelector("#settings");
+const settingsToggle = document.querySelector("#settings-toggle");
+settingsToggle.addEventListener("click", () => {
+  const open = settings.hidden;
+  home.hidden = open;
+  settings.hidden = !open;
+  settingsToggle.textContent = open ? "Back to home" : "Settings";
+  if (open) palette.focus();
+  else document.querySelector('[data-mode="family"]').focus();
+});
+
+const clock = document.querySelector("#clock");
+const date = document.querySelector("#date");
+function updateClock() {
+  const now = new Date();
+  clock.textContent = now.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  date.textContent = now.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+}
+updateClock();
+setInterval(updateClock, 1000);
+
+const themeFields = { bg: "bg", surface: "panel", soft: "raised", ink: "ink", muted: "muted", accent: "accent", line: "line" };
+let latestBrief = null;
+function applyBrief() {
+  const root = document.documentElement;
+  for (const [source, target] of Object.entries(themeFields)) {
+    const token = "--deck-" + target;
+    const value = latestBrief?.[source];
+    if (!palette.value && /^#[0-9a-f]{6}$/i.test(value)) root.style.setProperty(token, value);
+    else root.style.removeProperty(token);
+  }
+  const alert = document.querySelector("#brief");
+  const active = latestBrief?.alert && latestBrief.until > Date.now();
+  alert.hidden = !active;
+  alert.textContent = active ? latestBrief.alert : "";
+}
+window.__familyHQDeckBrief = snapshot => {
+  latestBrief = snapshot;
+  applyBrief();
+};
+palette.addEventListener("change", applyBrief);
+setInterval(applyBrief, 1000);
+window.addEventListener("focus", () => { status.textContent = ""; });
+
+window.__familyHQDeckLoadFailed = () => {
+  status.textContent = "The kiosk took too long to load. Check your connection and try again.";
+};

@@ -1,7 +1,13 @@
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
+};
 use tauri::{webview::Color, Manager, WebviewUrl, WebviewWindowBuilder};
 
 #[cfg(target_os = "linux")]
 mod controller;
+
+struct HomeBrief(Mutex<String>);
 
 const FAMILY_HQ: &str = "https://family.waylonwalker.com/kiosk";
 // The pairing route also redirects an already paired display to its named kiosk.
@@ -9,6 +15,8 @@ const BACKGROUND_TV: &str = "https://tv.wayl.one/pair";
 const NAVIGATION: &str = include_str!("../../deck-app/navigation.js");
 const BACK_PATH: &str = "/__family_hq_deck_back";
 const SWITCH_PATH: &str = "/__family_hq_deck_switch";
+const BRIEF_PATH: &str = "/__family_hq_deck_brief";
+const BRIEF: &str = include_str!("../../deck-app/brief.js");
 const UPDATE_PATH: &str = "/__family_hq_deck_update";
 
 fn allowed_url(label: &str, url: &tauri::Url) -> bool {
@@ -163,8 +171,9 @@ fn show_mode(app: &tauri::AppHandle, mode: &str, palette: Option<String>) -> Res
         _ => return Err("unknown launch mode".into()),
     };
     if let Some(window) = app.get_webview_window(label) {
-        window.show().map_err(|e| e.to_string())?;
-        window.set_focus().map_err(|e| e.to_string())?;
+        if window.is_visible().unwrap_or(false) {
+            window.set_focus().map_err(|e| e.to_string())?;
+        }
         return Ok(());
     }
 
@@ -174,7 +183,16 @@ fn show_mode(app: &tauri::AppHandle, mode: &str, palette: Option<String>) -> Res
         env!("CARGO_PKG_VERSION"),
         NAVIGATION
     );
-    let mut background = Color(17, 24, 39, 255);
+    if label == "family-hq" {
+        navigation.push_str("\n");
+        navigation.push_str(BRIEF);
+    }
+    if label == "background-tv" {
+        if let Ok(brief) = app.state::<HomeBrief>().0.lock() {
+            navigation.push_str(&format!("\nwindow.__familyHQDeckTVBrief = {{{brief}}};"));
+        }
+    }
+    let mut background = Color(45, 53, 59, 255);
     if let Some(([red, green, blue], colors)) = palette.as_deref().and_then(shared_palette) {
         background = Color(red, green, blue, 255);
         let origin = url
@@ -211,7 +229,9 @@ fn show_mode(app: &tauri::AppHandle, mode: &str, palette: Option<String>) -> Res
         }
         navigation.push_str("document.documentElement.style.colorScheme = 'dark'; }); }");
     }
-    WebviewWindowBuilder::new(
+    let finished = Arc::new(AtomicBool::new(false));
+    let loaded = Arc::clone(&finished);
+    let window = WebviewWindowBuilder::new(
         app,
         label,
         WebviewUrl::External(url.parse().map_err(|e| format!("invalid URL: {e}"))?),
@@ -219,9 +239,50 @@ fn show_mode(app: &tauri::AppHandle, mode: &str, palette: Option<String>) -> Res
     .title(title)
     .inner_size(1280.0, 800.0)
     .fullscreen(true)
+    .visible(false)
     .background_color(background)
     .initialization_script(navigation)
+    .on_page_load(move |window, load| {
+        if load.event() == tauri::webview::PageLoadEvent::Finished
+            && !loaded.swap(true, Ordering::AcqRel)
+        {
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+    })
     .on_navigation(move |url| {
+        if label == "family-hq" && allowed_url(label, url) && url.path() == BRIEF_PATH {
+            let mut fields = Vec::new();
+            for (key, value) in url.query_pairs() {
+                if matches!(
+                    key.as_ref(),
+                    "bg" | "surface" | "soft" | "ink" | "muted" | "accent" | "line"
+                ) && value.len() == 7
+                    && value.starts_with('#')
+                    && value.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit)
+                {
+                    fields.push(format!("'{key}':'{value}'"));
+                } else if key == "alert"
+                    && matches!(value.as_ref(), "Sensor warning" | "Leave soon")
+                {
+                    fields.push(format!("'alert':'{value}'"));
+                } else if key == "until" {
+                    if let Ok(until) = value.parse::<u64>() {
+                        fields.push(format!("'until':{until}"));
+                    }
+                }
+            }
+            let brief = fields.join(",");
+            if let Ok(mut saved) = handle.state::<HomeBrief>().0.lock() {
+                *saved = brief.clone();
+            }
+            if let Some(main) = handle.get_webview_window("main") {
+                if is_launcher(&main) {
+                    let _ = main.eval(format!("window.__familyHQDeckBrief?.({{{}}})", brief));
+                }
+            }
+            return false;
+        }
         // These fixed paths are consumed locally and grant no remote IPC.
         if allowed_url(label, url) && url.path() == UPDATE_PATH {
             let app = handle.clone();
@@ -252,6 +313,10 @@ fn show_mode(app: &tauri::AppHandle, mode: &str, palette: Option<String>) -> Res
             let app = handle.clone();
             let _ = handle.run_on_main_thread(move || {
                 if switch {
+                    if let Some(main) = app.get_webview_window("main") {
+                        let _ = main.show();
+                        let _ = main.set_focus();
+                    }
                     let other = if label == "family-hq" { "tv" } else { "family" };
                     if show_mode(&app, other, palette).is_ok() {
                         if let Some(window) = app.get_webview_window(label) {
@@ -273,12 +338,28 @@ fn show_mode(app: &tauri::AppHandle, mode: &str, palette: Option<String>) -> Res
         true
     })
     .build()
-    .map(|_| ())
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?;
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(20));
+        if !finished.swap(true, Ordering::AcqRel) {
+            let ui = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                let _ = window.close();
+                if let Some(main) = ui.get_webview_window("main") {
+                    if is_launcher(&main) {
+                        let _ = main.eval("window.__familyHQDeckLoadFailed?.()");
+                    }
+                }
+            });
+        }
+    });
+    Ok(())
 }
 
 fn main() {
     tauri::Builder::default()
+        .manage(HomeBrief(Mutex::new(String::new())))
         .setup(|app| {
             #[cfg(target_os = "linux")]
             {

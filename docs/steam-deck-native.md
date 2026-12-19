@@ -277,3 +277,9 @@ When either kiosk is open, press the controller's **Menu (☰)** button or
 kiosk. You can also switch directly to the other kiosk or return to the start
 menu. If a Steam Input layout sends keyboard keys instead of gamepad buttons,
 bind its Menu button to **F1**.
+
+The home screen shows the device clock and uses Family HQ's dashboard colors.
+After the paired dashboard has opened, its latest snapshot can flag a sensor
+warning or an upcoming departure. These alerts expire locally and stop
+refreshing when the dashboard closes. A recent alert can also appear in
+Background TV's Deck menu.

@@ -278,6 +278,12 @@
     const version = document.createElement("p");
     version.textContent = `Version ${window.__familyHQDeckVersion || "unavailable"}`;
     dialog.append(version);
+    const brief = window.__familyHQDeckTVBrief;
+    if (brief?.until > Date.now() && brief.alert) {
+      const alert = document.createElement("p");
+      alert.textContent = brief.alert;
+      dialog.append(alert);
+    }
     const options = [
       ["Resume", () => dialog.close()],
       [location.hostname === "tv.wayl.one" ? "Switch to Family HQ" : "Switch to Background TV",
