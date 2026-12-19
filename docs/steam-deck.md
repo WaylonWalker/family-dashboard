@@ -29,8 +29,8 @@ directory, with versioned payloads under
 `~/.local/share/family-hq/releases/`. No read-only SteamOS system partition
 changes or sudo should be required.
 
-The first companion supports staging authenticated release archives, without
-extracting, installing or running them:
+The companion can stage authenticated release archives without extracting,
+installing or running them during the download step:
 
 ```sh
 family-hq-deck stage-release \
@@ -60,20 +60,21 @@ Manifest schema (example values only):
 Sign the exact manifest bytes using Ed25519, publish the detached signature
 as standard base64, and ship the base64 raw public key with the installer.
 The companion verifies that signature before requesting the artifact and
-checks the signed size and SHA-256 before atomically staging it under
+checks the signed size and SHA-256 before atomically staging the archive,
+manifest and detached signature together under
 `$XDG_DATA_HOME/family-hq/staged` (default `~/.local/share`, overridable with
 `--dir`). Downloads must use HTTPS and have bounded sizes. Invalid updates
-leave existing staged files untouched. Staging does not activate any version,
-and the current dashboard is unaffected.
+leave existing staged files untouched. Staging does not activate any version.
+See [signed AppImage activation](steam-deck-native.md#signed-appimage-activation-companion)
+for the separate activation, rollback and launcher commands.
 
 ## Subsequent PRs
 
-1. Prototype the native Tauri window with the authentic existing kiosk page,
+1. Test the existing native Tauri window with the authentic existing kiosk page,
    Steam Input, hardware-accelerated playback and a no-privilege webview.
-2. Add a safe archive installer (reject symlinks, traversal and special files);
-   preserve the last working version and atomically switch a stable launcher.
-   Persist accepted release versions and require an explicit authorized
-   rollback; a valid signature alone does not prevent replay of an old release.
+2. Validate the implemented single-AppImage staging/activation/rollback
+   protocol on Deck hardware. Add a launch-health check, update polling and
+   secure launcher self-replacement; preserve the high-water mark.
 3. Provide an installer and uninstall entry, Steam shortcuts, artwork, and
    private profile/settings. Confirm installation and playback on SteamOS.
 4. Add a user service with dock transition debouncing, display enrollment,

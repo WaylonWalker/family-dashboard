@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"runtime"
 	"sync/atomic"
 	"testing"
@@ -89,6 +90,10 @@ func TestStageRelease(t *testing.T) {
 			got, err := os.ReadFile(path)
 			if err != nil || !bytes.Equal(got, payload) {
 				t.Fatalf("unexpected staged artifact %q: %v", got, err)
+			}
+			verified, err := stagedManifest(filepath.Dir(path), key)
+			if err != nil || verified.Version != "0.1.0" || verified.SHA256 != hex.EncodeToString(sum[:]) {
+				t.Fatalf("staged release did not retain authenticated metadata: %+v %v", verified, err)
 			}
 		})
 	}

@@ -122,7 +122,7 @@ func verifyManifest(data, signature, key []byte) (releaseManifest, error) {
 
 // stageRelease authenticates the manifest before contacting the artifact URL.
 // The archive stays inert: no extraction, activation or execution happens here.
-// A later installer can verify and activate it with an atomic current pointer.
+// Activation independently verifies the preserved manifest, signature and archive.
 func stageRelease(ctx context.Context, client *http.Client, manifestURL, signatureURL string, key []byte, dir string) (string, error) {
 	data, err := fetchReleaseText(ctx, client, manifestURL, maxManifestBytes)
 	if err != nil {
@@ -143,11 +143,17 @@ func stageRelease(ctx context.Context, client *http.Client, manifestURL, signatu
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return "", err
 	}
-	tmp, err := os.CreateTemp(dir, ".download-*")
+	// Publish the archive and its authenticated metadata together. Activation
+	// must reverify both; the staged directory's name is not a trust boundary.
+	tmpDir, err := os.MkdirTemp(dir, ".download-*")
 	if err != nil {
 		return "", err
 	}
-	defer os.Remove(tmp.Name())
+	defer os.RemoveAll(tmpDir)
+	tmp, err := os.OpenFile(filepath.Join(tmpDir, "release.tar.gz"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return "", err
+	}
 	defer tmp.Close()
 	body, err := requestRelease(ctx, client, manifest.URL)
 	if err != nil {
@@ -168,9 +174,24 @@ func stageRelease(ctx context.Context, client *http.Client, manifestURL, signatu
 	if err := tmp.Close(); err != nil {
 		return "", err
 	}
-	path := filepath.Join(dir, manifest.Version+"-"+manifest.SHA256+".tar.gz")
-	if err := os.Rename(tmp.Name(), path); err != nil {
+	if err := os.WriteFile(filepath.Join(tmpDir, "manifest.json"), data, 0600); err != nil {
 		return "", err
 	}
-	return path, nil
+	if err := os.WriteFile(filepath.Join(tmpDir, "manifest.sig"), sigText, 0600); err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, manifest.Version+"-"+manifest.SHA256)
+	if err := os.Rename(tmpDir, path); err != nil {
+		// Repeat staging is harmless if the earlier package still verifies.
+		existing, existingErr := stagedManifest(path, key)
+		if existingErr != nil || existing != manifest {
+			return "", fmt.Errorf("publish staged release: %w", err)
+		}
+		f, verifyErr := verifiedArchive(path, existing)
+		if verifyErr != nil {
+			return "", fmt.Errorf("existing staged release: %w", verifyErr)
+		}
+		f.Close()
+	}
+	return filepath.Join(path, "release.tar.gz"), nil
 }
