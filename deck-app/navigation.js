@@ -38,6 +38,22 @@
   );
   let keyboard = null;
   let menu = null;
+  let updateStatus = "";
+  let checkingUpdate = false;
+  window.__familyHQDeckUpdateStatus = (status) => {
+    const messages = {
+      ready: "Update ready. Reopen Family HQ Deck to apply it.",
+      current: "No newer release available.",
+      failed: "Could not check for updates. Check your connection and try again."
+    };
+    if (!Object.hasOwn(messages, status)) return;
+    checkingUpdate = false;
+    updateStatus = messages[status];
+    const message = menu?.querySelector("[role=status]");
+    if (message) message.textContent = updateStatus;
+    const button = menu?.querySelector("[data-deck-update]");
+    if (button) button.disabled = false;
+  };
   let highlighted = null;
 
   function active() {
@@ -252,12 +268,16 @@
     Object.assign(dialog.style, {
       background: "#182538", color: "#fff", border: "1px solid #64748b",
       borderRadius: "16px", padding: "24px", width: "min(80vw, 420px)",
+      maxHeight: "86vh", overflow: "auto", boxSizing: "border-box",
       font: "18px system-ui", boxShadow: "0 0 0 100vmax #0009"
     });
     const title = document.createElement("h2");
     title.id = "family-deck-menu-title";
     title.textContent = "Family HQ Deck";
     dialog.append(title);
+    const version = document.createElement("p");
+    version.textContent = `Version ${window.__familyHQDeckVersion || "unavailable"}`;
+    dialog.append(version);
     const options = [
       ["Resume", () => dialog.close()],
       [location.hostname === "tv.wayl.one" ? "Switch to Family HQ" : "Switch to Background TV",
@@ -276,6 +296,41 @@
       button.addEventListener("click", choose);
       dialog.append(button);
     }
+    const update = document.createElement("button");
+    update.type = "button";
+    update.dataset.deckUpdate = "";
+    update.textContent = "Check for updates";
+    update.disabled = checkingUpdate;
+    update.style.cssText = dialog.querySelector("button").style.cssText;
+    const message = document.createElement("p");
+    message.setAttribute("role", "status");
+    message.textContent = updateStatus;
+    update.addEventListener("click", () => {
+      checkingUpdate = true;
+      update.disabled = true;
+      updateStatus = "Checking for updates…";
+      message.textContent = updateStatus;
+      location.assign(location.origin + "/__family_hq_deck_update");
+    });
+    dialog.append(update, message);
+
+    const changelog = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = "Changelog";
+    changelog.append(summary);
+    const releases = [
+      ["0.1.3", "Added the kiosk menu, direct app switching, and in-app update checks."],
+      ["0.1.2", "Added the launcher version, shared palettes, and darker kiosk loading screens."],
+      ["0.1.1", "Fixed reopening a paired Background TV kiosk."]
+    ];
+    const notes = document.createElement("ul");
+    for (const [version, change] of releases) {
+      const entry = document.createElement("li");
+      entry.textContent = `${version} — ${change}`;
+      notes.append(entry);
+    }
+    changelog.append(notes);
+    dialog.append(changelog);
     dialog.addEventListener("close", () => {
       menu = null;
       dialog.remove();

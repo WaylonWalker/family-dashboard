@@ -9,6 +9,7 @@ const BACKGROUND_TV: &str = "https://tv.wayl.one/pair";
 const NAVIGATION: &str = include_str!("../../deck-app/navigation.js");
 const BACK_PATH: &str = "/__family_hq_deck_back";
 const SWITCH_PATH: &str = "/__family_hq_deck_switch";
+const UPDATE_PATH: &str = "/__family_hq_deck_update";
 
 fn allowed_url(label: &str, url: &tauri::Url) -> bool {
     match label {
@@ -70,6 +71,10 @@ async fn check_update(window: tauri::WebviewWindow) -> Result<String, String> {
     if !is_launcher(&window) {
         return Err("launcher only".into());
     }
+    stage_update().await
+}
+
+async fn stage_update() -> Result<String, String> {
     let launcher = installed_launcher()?;
     let result = tauri::async_runtime::spawn_blocking(move || {
         std::process::Command::new(launcher)
@@ -218,6 +223,29 @@ fn show_mode(app: &tauri::AppHandle, mode: &str, palette: Option<String>) -> Res
     .initialization_script(navigation)
     .on_navigation(move |url| {
         // These fixed paths are consumed locally and grant no remote IPC.
+        if allowed_url(label, url) && url.path() == UPDATE_PATH {
+            let app = handle.clone();
+            tauri::async_runtime::spawn(async move {
+                let status = match stage_update().await {
+                    Ok(message) if message.starts_with("Update ready.") => "ready",
+                    Ok(_) => "current",
+                    Err(_) => "failed",
+                };
+                let ui = app.clone();
+                let _ = app.run_on_main_thread(move || {
+                    if let Some(window) = ui.get_webview_window(label) {
+                        if window
+                            .url()
+                            .is_ok_and(|current| allowed_url(label, &current))
+                        {
+                            let _ = window
+                                .eval(format!("window.__familyHQDeckUpdateStatus?.('{status}')"));
+                        }
+                    }
+                });
+            });
+            return false;
+        }
         if allowed_url(label, url) && matches!(url.path(), BACK_PATH | SWITCH_PATH) {
             let switch = url.path() == SWITCH_PATH;
             let palette = palette.clone();
