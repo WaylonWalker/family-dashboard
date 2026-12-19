@@ -236,3 +236,14 @@ focus switching to another application, and sleep/resume. Nonstandard
 controllers, pages with custom widgets/canvas/iframes, browser media activation
 policies, and third-party login screens may require site-specific handling.
 Global hotkeys and dock activation are separate from focused app navigation.
+
+### Uninstall the production client
+
+Close Family HQ Deck. Run the uninstaller as the same desktop user, without
+sudo. It removes the application menu entry and moves the default installation
+to the trash. The separate WebView data and pairing stay available for reinstall.
+
+```sh
+curl -fsS https://family.waylonwalker.com/deck/uninstall.sh -o uninstall.sh
+sh uninstall.sh
+```
