@@ -1,0 +1,61 @@
+name: Steam Deck native development bundle
+on:
+  pull_request:
+    paths:
+      - 'src-tauri/**'
+      - 'deck-app/**'
+      - 'tests/deck-navigation.test.cjs'
+      - 'cmd/family-hq-deck/**'
+      - 'cmd/family-hq-deck-release/**'
+      - 'scripts/build-deck-release.sh'
+      - '.github/workflows/steam-deck-native.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  appimage:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install AppImage build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential curl wget file libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf libfuse2 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Test keyboard and controller navigation
+        run: |
+          node --test tests/deck-navigation.test.cjs
+          cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - name: Build native AppImage
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: npm exec --yes --package @tauri-apps/cli@2 -- tauri build --bundles appimage
+      - name: Package offline development installer
+        run: |
+          set -euo pipefail
+          appimage=$(find src-tauri/target/release/bundle/appimage -maxdepth 1 -name '*.AppImage' -type f -print -quit)
+          test -n "$appimage"
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          go run ./cmd/family-hq-deck-release keygen --private-file "$work/private" --public-file "$work/public"
+          # Disposable key and deliberately non-routable release hostname:
+          # the installer works offline, but cannot update production clients.
+          bash scripts/build-deck-release.sh "$version" "$appimage" https://example.invalid/family-hq-deck "$work/private" "$work/public" "$RUNNER_TEMP/deck-dev-release"
+          "$RUNNER_TEMP/deck-dev-release/family-hq-deck-install" install --dir "$work/install" --desktop-dir "$work/desktop"
+          cmp "$appimage" "$(find "$work/install/releases" -name 'family-hq-deck.AppImage' -print -quit)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: family-hq-deck-development-offline-installer
+          path: ${{ runner.temp }}/deck-dev-release/
+          if-no-files-found: error

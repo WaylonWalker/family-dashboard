@@ -1,0 +1,59 @@
+name: Steam Deck companion
+on:
+  pull_request:
+    paths:
+      - 'cmd/family-hq-deck/**'
+      - 'cmd/family-hq-deck-release/**'
+      - 'scripts/build-deck-release.sh'
+      - '.github/workflows/steam-deck.yml'
+      - 'go.mod'
+      - 'go.sum'
+  push:
+    branches: [main]
+    paths:
+      - 'cmd/family-hq-deck/**'
+      - 'cmd/family-hq-deck-release/**'
+      - 'scripts/build-deck-release.sh'
+      - '.github/workflows/steam-deck.yml'
+      - 'go.mod'
+      - 'go.sum'
+
+permissions:
+  contents: read
+
+jobs:
+  companion:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet ./cmd/family-hq-deck ./cmd/family-hq-deck-release
+      - run: go test -race ./cmd/family-hq-deck ./cmd/family-hq-deck-release
+      - name: Build Steam Deck companion
+        env:
+          GOOS: linux
+          GOARCH: amd64
+          CGO_ENABLED: '0'
+        run: |
+          mkdir -p dist
+          go build -trimpath -o dist/family-hq-deck ./cmd/family-hq-deck
+      - name: Verify offline installer packaging with disposable keys and fixture
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          # Fake type-2 AppImage header: tests packaging/install, never playback.
+          printf '\177ELF\002\001\001\000AI\002fixture' > "$work/test.AppImage"
+          go run ./cmd/family-hq-deck-release keygen --private-file "$work/private" --public-file "$work/public"
+          bash scripts/build-deck-release.sh 0.1.0 "$work/test.AppImage" https://example.invalid/deck "$work/private" "$work/public" "$work/output"
+          "$work/output/family-hq-deck-install" install --dir "$work/install" --desktop-dir "$work/desktop"
+          test -x "$work/install/bin/family-hq-deck"
+          test -f "$work/desktop/com.waylonwalker.familyhqdeck.desktop"
+          cmp "$work/test.AppImage" "$(find "$work/install/releases" -name 'family-hq-deck.AppImage' -print -quit)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: family-hq-deck-dev-linux-amd64
+          path: dist/family-hq-deck
+          if-no-files-found: error
