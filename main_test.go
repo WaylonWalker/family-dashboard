@@ -27,14 +27,14 @@ func TestKioskShowsCompactPendingTravelStatusWithoutReviewQueue(t *testing.T) {
 		t.Fatal(err)
 	}
 	kioskHTML := rendered.String()
-	if !strings.Contains(kioskHTML, `id="door-alert-video"`) || !strings.Contains(kioskHTML, "/app.js?v=47") {
+	if !strings.Contains(kioskHTML, `id="door-alert-video"`) || !strings.Contains(kioskHTML, "/app.js?v=48") {
 		t.Fatal("kiosk is missing the current live person-alert player")
 	}
 	serviceWorker, err := webFS.ReadFile("web/sw.js")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(serviceWorker), "family-hq-static-v16") || !strings.Contains(string(serviceWorker), "/app.js?v=47") {
+	if !strings.Contains(string(serviceWorker), "family-hq-static-v17") || !strings.Contains(string(serviceWorker), "/app.js?v=48") {
 		t.Fatal("kiosk service worker is not primed with the current alert script")
 	}
 	if strings.Contains(kioskHTML, `id="travel-review"`) || strings.Contains(kioskHTML, "Travel decision needed") {
