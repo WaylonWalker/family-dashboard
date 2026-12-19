@@ -1,0 +1,17 @@
+/home/waylon/git/worktree/family-dashboard-steam-deck-native/src-tauri/target/debug/deps/jsonptr-50979b96be6c7c46.d: /home/waylon/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jsonptr-0.8.2/src/lib.rs /home/waylon/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jsonptr-0.8.2/src/assign.rs /home/waylon/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jsonptr-0.8.2/src/delete.rs /home/waylon/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jsonptr-0.8.2/src/resolve.rs /home/waylon/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jsonptr-0.8.2/src/diagnostic.rs /home/waylon/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jsonptr-0.8.2/src/pointer.rs /home/waylon/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jsonptr-0.8.2/src/pointer/slice.rs /home/waylon/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jsonptr-0.8.2/src/token.rs /home/waylon/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jsonptr-0.8.2/src/index.rs /home/waylon/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jsonptr-0.8.2/src/component.rs /home/waylon/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jsonptr-0.8.2/src/../README.md
+
+/home/waylon/git/worktree/family-dashboard-steam-deck-native/src-tauri/target/debug/deps/libjsonptr-50979b96be6c7c46.rmeta: /home/waylon/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jsonptr-0.8.2/src/lib.rs /home/waylon/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jsonptr-0.8.2/src/assign.rs /home/waylon/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jsonptr-0.8.2/src/delete.rs /home/waylon/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jsonptr-0.8.2/src/resolve.rs /home/waylon/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jsonptr-0.8.2/src/diagnostic.rs /home/waylon/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jsonptr-0.8.2/src/pointer.rs /home/waylon/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jsonptr-0.8.2/src/pointer/slice.rs /home/waylon/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jsonptr-0.8.2/src/token.rs /home/waylon/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jsonptr-0.8.2/src/index.rs /home/waylon/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jsonptr-0.8.2/src/component.rs /home/waylon/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jsonptr-0.8.2/src/../README.md
+
+/home/waylon/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jsonptr-0.8.2/src/lib.rs:
+/home/waylon/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jsonptr-0.8.2/src/assign.rs:
+/home/waylon/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jsonptr-0.8.2/src/delete.rs:
+/home/waylon/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jsonptr-0.8.2/src/resolve.rs:
+/home/waylon/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jsonptr-0.8.2/src/diagnostic.rs:
+/home/waylon/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jsonptr-0.8.2/src/pointer.rs:
+/home/waylon/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jsonptr-0.8.2/src/pointer/slice.rs:
+/home/waylon/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jsonptr-0.8.2/src/token.rs:
+/home/waylon/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jsonptr-0.8.2/src/index.rs:
+/home/waylon/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jsonptr-0.8.2/src/component.rs:
+/home/waylon/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jsonptr-0.8.2/src/../README.md:
+
+# env-dep:CARGO_PKG_VERSION=0.8.2
