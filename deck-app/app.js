@@ -24,14 +24,15 @@ window.__TAURI__.core.invoke("deck_version").then((version) => {
 
 const update = document.querySelector("#update");
 update.addEventListener("click", async () => {
-  update.disabled = true;
+  if (update.getAttribute("aria-busy") === "true") return;
+  update.setAttribute("aria-busy", "true");
   status.textContent = "Checking for updates…";
   try {
     status.textContent = await window.__TAURI__.core.invoke("check_update");
   } catch (error) {
     status.textContent = String(error);
   } finally {
-    update.disabled = false;
+    update.removeAttribute("aria-busy");
   }
 });
 
@@ -65,6 +66,12 @@ settingsToggle.addEventListener("click", () => {
   if (open) palette.focus();
   else document.querySelector('[data-mode="family"]').focus();
 });
+
+window.__familyHQDeckLauncherBack = () => {
+  if (!confirmation.hidden) cancelUninstall.click();
+  else if (!settings.hidden) settingsToggle.click();
+};
+document.querySelector('[data-mode="family"]').focus();
 
 const clock = document.querySelector("#clock");
 const date = document.querySelector("#date");

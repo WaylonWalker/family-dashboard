@@ -53,7 +53,7 @@
     const message = menu?.querySelector("[role=status]");
     if (message) message.textContent = updateStatus;
     const button = menu?.querySelector("[data-deck-update]");
-    if (button) button.disabled = false;
+    if (button) button.removeAttribute("aria-busy");
   };
   let highlighted = null;
 
@@ -118,10 +118,22 @@
     el.dispatchEvent(new Event("input", { bubbles: true }));
     el.dispatchEvent(new Event("change", { bubbles: true }));
   }
+  let lastTile;
   function move(direction) {
     const items = candidates();
     const current = active();
     if (!items.includes(current)) { focus(items[0]); return; }
+    if (launcher && !menu && !keyboard && document.querySelector("#settings").hidden) {
+      if (current.matches("[data-mode]") && direction === "down") {
+        lastTile = current;
+        focus(document.querySelector("#update"));
+        return;
+      }
+      if (current.closest("footer") && direction === "up") {
+        focus(lastTile || document.querySelector("[data-mode]"));
+        return;
+      }
+    }
     if (!keyboard && current.matches("select,input[type=range]") &&
         ["left", "right"].includes(direction)) {
       const delta = direction === "left" ? -1 : 1;
@@ -260,7 +272,7 @@
     }
   }
   function toggleMenu() {
-    if (!kiosk || !document.body) return;
+    if ((!kiosk && !launcher) || !document.body) return;
     if (keyboard) closeKeyboard();
     if (menu) {
       menu.close();
@@ -280,7 +292,7 @@
     title.textContent = "Family HQ Deck";
     dialog.append(title);
     const version = document.createElement("p");
-    version.textContent = `Version ${window.__familyHQDeckVersion || "unavailable"}`;
+    version.textContent = `Version ${window.__familyHQDeckVersion || document.querySelector("#version")?.textContent.replace(/^Version /, "") || "unavailable"}`;
     dialog.append(version);
     const brief = window.__familyHQDeckTVBrief;
     if (brief?.until > Date.now() && brief.alert) {
@@ -288,7 +300,7 @@
       alert.textContent = brief.alert;
       dialog.append(alert);
     }
-    const options = [
+    const options = launcher ? [["Resume", () => dialog.close()]] : [
       ["Resume", () => dialog.close()],
       [location.hostname === "tv.wayl.one" ? "Switch to Family HQ" : "Switch to Background TV",
         () => location.assign(location.origin + "/__family_hq_deck_switch")],
@@ -311,25 +323,40 @@
     update.type = "button";
     update.dataset.deckUpdate = "";
     update.textContent = "Check for updates";
-    update.disabled = checkingUpdate;
+    update.setAttribute("aria-busy", String(checkingUpdate));
     update.style.cssText = dialog.querySelector("button").style.cssText;
     const message = document.createElement("p");
     message.setAttribute("role", "status");
     message.textContent = updateStatus;
-    update.addEventListener("click", () => {
+    update.addEventListener("click", async () => {
+      if (checkingUpdate) return;
       checkingUpdate = true;
-      update.disabled = true;
+      update.setAttribute("aria-busy", "true");
       updateStatus = "Checking for updates…";
       message.textContent = updateStatus;
-      location.assign(location.origin + "/__family_hq_deck_update");
+      if (!launcher) {
+        location.assign(location.origin + "/__family_hq_deck_update");
+        return;
+      }
+      try {
+        updateStatus = await window.__TAURI__.core.invoke("check_update");
+      } catch (error) {
+        updateStatus = String(error);
+      } finally {
+        checkingUpdate = false;
+        update.removeAttribute("aria-busy");
+        message.textContent = updateStatus;
+      }
     });
-    dialog.append(update, message);
+    dialog.insertBefore(update, dialog.querySelector("button").nextSibling);
+    update.after(message);
 
     const changelog = document.createElement("details");
     const summary = document.createElement("summary");
     summary.textContent = "Changelog";
     changelog.append(summary);
     const releases = [
+      ["0.1.5", "Put update checks on Home and near the top of the quick menu. Improved controller back and focus."],
       ["0.1.4", "Added TV transport controls, Cameras, and shared sensor and departure alerts."],
       ["0.1.3", "Added the kiosk menu, direct app switching, and in-app update checks."],
       ["0.1.2", "Added the launcher version, shared palettes, and darker kiosk loading screens."],
@@ -356,7 +383,8 @@
   function back() {
     if (keyboard) { closeKeyboard(); return; }
     if (menu) { menu.close(); return; }
-    if (kiosk) location.assign(location.origin + "/__family_hq_deck_back");
+    if (launcher) window.__familyHQDeckLauncherBack?.();
+    else if (kiosk) location.assign(location.origin + "/__family_hq_deck_back");
   }
   function action(name, strength = 1) {
     if (window.__familyHQDeckCameras && !menu && !keyboard &&
@@ -388,7 +416,7 @@
     const current = active();
     let name;
     if (event.key === "Escape") name = "back";
-    else if (kiosk && event.key === "F1") name = "menu";
+    else if (event.key === "F1") name = "menu";
     else if (event.key === "F2") name = "keyboard";
     else if (event.key === "F3") name = "panel";
     else if (event.key === "MediaPlayPause" || (tv && (event.key === "Enter" || event.key === " ") && !menu && !keyboard && !tvPanel())) name = "playpause";
