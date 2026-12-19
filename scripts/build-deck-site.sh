@@ -22,8 +22,9 @@ checksum=$(sha256sum "family-hq-deck-install-$version" | cut -d ' ' -f 1)
 sed -e "s/@VERSION@/$version/g" -e "s/@SHA256@/$checksum/g" \
   "$repo/scripts/deck-site/install.sh.in" > install.sh
 cp "$repo/scripts/deck-site/uninstall.sh" ./uninstall.sh
+cp "$repo/scripts/deck-site/index.html" ./index.html
 sha256sum "family-hq-deck-$version-linux-amd64.tar.gz" latest.json latest.json.sig \
-  "family-hq-deck-install-$version" install.sh release.pub uninstall.sh > SHA256SUMS
+  "family-hq-deck-install-$version" install.sh release.pub uninstall.sh index.html > SHA256SUMS
 chmod 644 ./*
 chmod 755 "$context/deck"
 cp "$repo/scripts/deck-site/Containerfile" "$repo/scripts/deck-site/nginx.conf" "$context/"

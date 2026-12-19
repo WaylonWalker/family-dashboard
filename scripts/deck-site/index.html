@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Family HQ Deck</title>
+<style>
+  :root { color-scheme: light dark; font: 1rem/1.55 system-ui, sans-serif; }
+  body { max-width: 46rem; margin: 3rem auto; padding: 0 1rem; }
+  pre { padding: 1rem; border: 1px solid GrayText; border-radius: .5rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+  button { font: inherit; }
+</style>
+<main>
+<h1>Family HQ Deck</h1>
+<p>Open Family HQ and Background TV from one launcher. On your Steam Deck, switch to Desktop Mode, open Konsole, and paste the install commands. No sudo required.</p>
+<h2>Install</h2>
+<pre id="install">curl -fsS https://family.waylonwalker.com/deck/install.sh -o install-deck.sh
+sh install-deck.sh</pre>
+<button data-copy="install">Copy install commands</button>
+<p>Open <strong>Family HQ Deck</strong> from the desktop application menu. For Gaming Mode, use Steam’s <strong>Add a Non-Steam Game</strong> option to add it yourself.</p>
+<h2>Update</h2>
+<p>The launcher checks for signed updates. To check manually, close Family HQ Deck and run:</p>
+<pre id="update">"${XDG_DATA_HOME:-$HOME/.local/share}/family-hq/bin/family-hq-deck" update</pre>
+<button data-copy="update">Copy update command</button>
+<h2>Uninstall</h2>
+<p>Close Family HQ Deck first. The uninstaller preserves pairing and WebView data.</p>
+<pre id="uninstall">curl -fsS https://family.waylonwalker.com/deck/uninstall.sh -o uninstall-deck.sh
+sh uninstall-deck.sh</pre>
+<button data-copy="uninstall">Copy uninstall commands</button>
+<p role="status" id="status"></p>
+<p><a href="latest.json">Current release metadata</a></p>
+</main>
+<script>
+  document.querySelectorAll("[data-copy]").forEach(button => {
+    button.addEventListener("click", async () => {
+      const status = document.getElementById("status");
+      try {
+        await navigator.clipboard.writeText(document.getElementById(button.dataset.copy).textContent);
+        status.textContent = "Copied.";
+      } catch {
+        status.textContent = "Select the commands and copy them manually.";
+      }
+    });
+  });
+</script>
+</html>

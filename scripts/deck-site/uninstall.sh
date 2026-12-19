@@ -25,7 +25,11 @@ if [ -e "$root" ] || [ -L "$root" ]; then
         echo 'Close Family HQ Deck and wait for any active update to finish.' >&2
         exit 1
     fi
-    gio trash -- "$root"
+    if ! gio trash -- "$root"; then
+        recovery=$(mktemp -d "$data_home/family-hq-uninstalled.XXXXXX")
+        mv -- "$root" "$recovery/"
+        printf 'Install files moved to %s\n' "$recovery"
+    fi
 fi
 
 rm -f -- "$desktop"

@@ -9,7 +9,7 @@ spec:
   tls:
     secretName: family-dashboard-tls
   routes:
-    - match: "Host(`family.waylonwalker.com`) && PathPrefix(`/deck/`)"
+    - match: "Host(`family.waylonwalker.com`) && (Path(`/deck`) || PathPrefix(`/deck/`))"
       kind: Rule
       priority: 110
       services:
@@ -39,7 +39,7 @@ metadata:
 spec:
   entryPoints: [web]
   routes:
-    - match: "Host(`family.waylonwalker.com`) && PathPrefix(`/deck/`)"
+    - match: "Host(`family.waylonwalker.com`) && (Path(`/deck`) || PathPrefix(`/deck/`))"
       kind: Rule
       priority: 110
       services:
