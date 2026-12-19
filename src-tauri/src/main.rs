@@ -1,4 +1,4 @@
-use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{webview::Color, Manager, WebviewUrl, WebviewWindowBuilder};
 
 #[cfg(target_os = "linux")]
 mod controller;
@@ -13,17 +13,138 @@ fn allowed_url(label: &str, url: &tauri::Url) -> bool {
     match label {
         "main" => {
             (url.scheme() == "tauri" && url.host_str() == Some("localhost"))
-                || (matches!(url.scheme(), "http" | "https") && url.host_str() == Some("tauri.localhost"))
+                || (matches!(url.scheme(), "http" | "https")
+                    && url.host_str() == Some("tauri.localhost"))
         }
-        "family-hq" => url.scheme() == "https" && url.host_str() == Some("family.waylonwalker.com") && url.port().is_none(),
-        "background-tv" => url.scheme() == "https" && url.host_str() == Some("tv.wayl.one") && url.port().is_none(),
+        "family-hq" => {
+            url.scheme() == "https"
+                && url.host_str() == Some("family.waylonwalker.com")
+                && url.port().is_none()
+        }
+        "background-tv" => {
+            url.scheme() == "https" && url.host_str() == Some("tv.wayl.one") && url.port().is_none()
+        }
         _ => false,
     }
 }
 
+fn is_launcher(window: &tauri::WebviewWindow) -> bool {
+    window.label() == "main" && window.url().is_ok_and(|url| allowed_url("main", &url))
+}
+
 #[tauri::command]
-fn open_mode(app: tauri::AppHandle, window: tauri::WebviewWindow, mode: String) -> Result<(), String> {
-    if window.label() != "main" || !window.url().is_ok_and(|url| allowed_url("main", &url)) {
+fn deck_version(window: tauri::WebviewWindow) -> Result<&'static str, String> {
+    if !is_launcher(&window) {
+        return Err("launcher only".into());
+    }
+    Ok(env!("CARGO_PKG_VERSION"))
+}
+
+fn installed_launcher() -> Result<std::path::PathBuf, String> {
+    let data = std::env::var_os("XDG_DATA_HOME")
+        .filter(|value| !value.is_empty())
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(".local/share"))
+        })
+        .filter(|path| path.is_absolute())
+        .ok_or("Could not find the user data directory.")?;
+    let root = data.join("family-hq");
+    let launcher = root.join("bin/family-hq-deck");
+    if !root.join("update.json").is_file() || !launcher.is_file() {
+        return Err("Install Family HQ Deck from family.waylonwalker.com/deck first.".into());
+    }
+    let active = std::env::var_os("APPIMAGE")
+        .map(std::path::PathBuf::from)
+        .and_then(|path| path.canonicalize().ok());
+    let releases = root.join("releases").canonicalize().ok();
+    if !matches!((active, releases), (Some(path), Some(releases)) if path.starts_with(&releases)) {
+        return Err("Open the installed Family HQ Deck from your application menu.".into());
+    }
+    Ok(launcher)
+}
+
+#[tauri::command]
+async fn check_update(window: tauri::WebviewWindow) -> Result<String, String> {
+    if !is_launcher(&window) {
+        return Err("launcher only".into());
+    }
+    let launcher = installed_launcher()?;
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        std::process::Command::new(launcher)
+            .args(["update", "--stage-only"])
+            .output()
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(|error| error.to_string())?;
+    if !result.status.success() {
+        return Err("Update check failed. Check your connection and try again.".into());
+    }
+    if result.stdout.is_empty() {
+        Ok("No newer release to download.".into())
+    } else {
+        Ok("Update ready. It will apply the next time you open Family HQ Deck.".into())
+    }
+}
+
+#[tauri::command]
+fn uninstall(app: tauri::AppHandle, window: tauri::WebviewWindow) -> Result<(), String> {
+    if !is_launcher(&window) {
+        return Err("launcher only".into());
+    }
+    if app.get_webview_window("family-hq").is_some()
+        || app.get_webview_window("background-tv").is_some()
+    {
+        return Err("Return from the open kiosk before uninstalling.".into());
+    }
+    installed_launcher()?;
+    std::process::Command::new("/bin/sh")
+        .args([
+            "-c",
+            include_str!("../../scripts/deck-site/uninstall.sh"),
+            "uninstall",
+            "--wait-for-exit",
+        ])
+        .spawn()
+        .map_err(|error| error.to_string())?;
+    app.exit(0);
+    Ok(())
+}
+
+fn shared_palette(name: &str) -> Option<([u8; 3], [&'static str; 7])> {
+    // Tokens used by both kiosk shells, based on Background TV's palettes.
+    match name {
+        "horizon" => Some((
+            [12, 20, 33],
+            [
+                "#0c1421", "#162638", "#233b50", "#eaf5fc", "#abc3d4", "#77dcec", "#38566d",
+            ],
+        )),
+        "underground" => Some((
+            [16, 19, 16],
+            [
+                "#101310", "#1c241e", "#29352a", "#edf2eb", "#a8b5a7", "#d7ed83", "#435244",
+            ],
+        )),
+        "retro" => Some((
+            [27, 19, 25],
+            [
+                "#1b1319", "#30232d", "#46313b", "#fff0de", "#ccb2ac", "#ffc680", "#6b4d56",
+            ],
+        )),
+        _ => None,
+    }
+}
+
+#[tauri::command]
+fn open_mode(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    mode: String,
+    palette: Option<String>,
+) -> Result<(), String> {
+    if !is_launcher(&window) {
         return Err("launcher only".into());
     }
     let (label, title, url) = match mode.as_str() {
@@ -38,11 +159,48 @@ fn open_mode(app: tauri::AppHandle, window: tauri::WebviewWindow, mode: String) 
     }
 
     let handle = app.clone();
-    let navigation = format!(
+    let mut navigation = format!(
         "Object.defineProperty(window, '__familyHQDeckVersion', {{ value: '{}' }});\n{}",
         env!("CARGO_PKG_VERSION"),
         NAVIGATION
     );
+    let mut background = Color(17, 24, 39, 255);
+    if let Some(([red, green, blue], colors)) = palette.as_deref().and_then(shared_palette) {
+        background = Color(red, green, blue, 255);
+        let origin = url
+            .strip_suffix(if mode == "tv" { "/pair" } else { "/kiosk" })
+            .unwrap_or(url);
+        let names = if mode == "tv" {
+            [
+                "--tv-bg",
+                "--tv-surface",
+                "--tv-raised",
+                "--tv-ink",
+                "--tv-muted",
+                "--tv-accent",
+                "--tv-line",
+            ]
+        } else {
+            [
+                "--bg",
+                "--surface",
+                "--soft",
+                "--ink",
+                "--muted",
+                "--accent",
+                "--line",
+            ]
+        };
+        navigation.push_str(&format!(
+            "\nif (location.origin === '{origin}') {{ document.addEventListener('DOMContentLoaded', () => {{"
+        ));
+        for (name, color) in names.into_iter().zip(colors) {
+            navigation.push_str(&format!(
+                "document.documentElement.style.setProperty('{name}', '{color}', 'important');"
+            ));
+        }
+        navigation.push_str("document.documentElement.style.colorScheme = 'dark'; }); }");
+    }
     WebviewWindowBuilder::new(
         &app,
         label,
@@ -51,6 +209,7 @@ fn open_mode(app: tauri::AppHandle, window: tauri::WebviewWindow, mode: String) 
     .title(title)
     .inner_size(1280.0, 800.0)
     .fullscreen(true)
+    .background_color(background)
     .initialization_script(navigation)
     .on_navigation(move |url| {
         // A same-origin, local-only return action. No remote IPC permission is needed.
@@ -91,7 +250,8 @@ fn main() {
                                 && window.url().is_ok_and(|url| allowed_url(&label, &url))
                             {
                                 let _ = window.eval(format!(
-                                    "window.__familyHQDeckInput?.('{}')", action.name()
+                                    "window.__familyHQDeckInput?.('{}')",
+                                    action.name()
                                 ));
                                 break;
                             }
@@ -101,7 +261,12 @@ fn main() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![open_mode])
+        .invoke_handler(tauri::generate_handler![
+            open_mode,
+            deck_version,
+            check_update,
+            uninstall
+        ])
         .run(tauri::generate_context!())
         .expect("error while running Family HQ Deck");
 }
@@ -115,13 +280,29 @@ mod tests {
             ("main", "tauri://localhost/", true),
             ("main", "https://tv.wayl.one/kiosk", false),
             ("family-hq", "https://family.waylonwalker.com/kiosk", true),
-            ("family-hq", "https://family.waylonwalker.com:8443/kiosk", false),
-            ("family-hq", "https://family.waylonwalker.com.evil.net/kiosk", false),
+            (
+                "family-hq",
+                "https://family.waylonwalker.com:8443/kiosk",
+                false,
+            ),
+            (
+                "family-hq",
+                "https://family.waylonwalker.com.evil.net/kiosk",
+                false,
+            ),
             ("background-tv", "https://tv.wayl.one/kiosk", true),
             ("background-tv", "http://tv.wayl.one/kiosk", false),
-            ("background-tv", "https://family.waylonwalker.com/kiosk", false),
+            (
+                "background-tv",
+                "https://family.waylonwalker.com/kiosk",
+                false,
+            ),
         ] {
-            assert_eq!(allowed_url(label, &url.parse().unwrap()), expected, "{label} {url}");
+            assert_eq!(
+                allowed_url(label, &url.parse().unwrap()),
+                expected,
+                "{label} {url}"
+            );
         }
     }
 }

@@ -6,6 +6,13 @@ if [ "$(id -u)" -eq 0 ]; then
     exit 1
 fi
 
+wait_seconds=0
+case "${1:-}" in
+    '') ;;
+    --wait-for-exit) wait_seconds=15 ;;
+    *) echo 'Unknown uninstall option.' >&2; exit 1 ;;
+esac
+
 data_home=${XDG_DATA_HOME:-"$HOME/.local/share"}
 case "$data_home" in
     /*) ;;
@@ -21,7 +28,7 @@ if [ -e "$root" ] || [ -L "$root" ]; then
         exit 1
     fi
     exec 9<"$root/release.lock"
-    if ! flock -xn 9; then
+    if ! flock -x -w "$wait_seconds" 9; then
         echo 'Close Family HQ Deck and wait for any active update to finish.' >&2
         exit 1
     fi

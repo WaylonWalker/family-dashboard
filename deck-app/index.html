@@ -16,6 +16,26 @@
       <button data-mode="tv"><span>Background TV</span><small>Ambient television and media</small></button>
     </div>
     <p class="controls">D-pad / arrows • A / Enter to open • B / Esc to return</p>
+    <p class="controls" id="version"></p>
+    <label for="palette">Theme
+      <select id="palette">
+        <option value="">Use each app’s theme</option>
+        <option value="horizon">Match both · Horizon</option>
+        <option value="underground">Match both · Underground</option>
+        <option value="retro">Match both · Retro</option>
+      </select>
+    </label>
+    <div class="maintenance">
+      <button id="update">Check for update</button>
+      <button id="uninstall">Uninstall</button>
+    </div>
+    <div id="uninstall-confirm" hidden>
+      <p>Close Family HQ Deck and remove this installation? Pairing and WebView data will be kept.</p>
+      <div class="maintenance">
+        <button id="cancel-uninstall">Cancel</button>
+        <button id="confirm-uninstall">Uninstall and close</button>
+      </div>
+    </div>
     <p id="status" role="status" aria-live="polite"></p>
   </main>
   <script src="navigation.js"></script>

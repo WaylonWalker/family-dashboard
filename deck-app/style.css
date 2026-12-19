@@ -16,3 +16,16 @@ button small { color: #cbd5e1; margin-top: .5rem; }
 @media (max-width: 600px) { main { padding: 24px; } .modes { grid-template-columns: 1fr; } }
 
 .controls { color: #cbd5e1; font-size: .85rem; margin: 1.25rem 0 0; }
+
+.maintenance { display: flex; flex-wrap: wrap; gap: .75rem; }
+.maintenance button { min-height: 0; border-radius: 10px; padding: .65rem .9rem; font: inherit; }
+
+#palette { font: inherit; margin: 0 0 1rem .5rem; }
+
+:root[data-palette="horizon"] { --deck-bg: #0c1421; --deck-panel: #162638; --deck-raised: #233b50; --deck-accent: #77dcec; --deck-line: #38566d; }
+:root[data-palette="underground"] { --deck-bg: #101310; --deck-panel: #1c241e; --deck-raised: #29352a; --deck-accent: #d7ed83; --deck-line: #435244; }
+:root[data-palette="retro"] { --deck-bg: #1b1319; --deck-panel: #30232d; --deck-raised: #46313b; --deck-accent: #ffc680; --deck-line: #6b4d56; }
+:root[data-palette]:not([data-palette=""]) body { background: radial-gradient(ellipse at 50% 0%, var(--deck-raised), var(--deck-bg) 70%); }
+:root[data-palette]:not([data-palette=""]) button { background: var(--deck-panel); border-color: var(--deck-line); }
+:root[data-palette]:not([data-palette=""]) button:focus-visible { outline-color: var(--deck-accent); }
+:root[data-palette]:not([data-palette=""]) .eyebrow { color: var(--deck-accent); }
