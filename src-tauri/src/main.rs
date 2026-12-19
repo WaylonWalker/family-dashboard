@@ -357,10 +357,23 @@ fn show_mode(app: &tauri::AppHandle, mode: &str, palette: Option<String>) -> Res
             });
             return false;
         }
-        true
+        label != "background-tv" || allowed_url(label, url)
     })
     .build()
     .map_err(|e| e.to_string())?;
+    #[cfg(target_os = "linux")]
+    if label == "background-tv" {
+        use webkit2gtk::{SettingsExt, WebViewExt};
+        // Deck buttons arrive through evdev, outside WebKit's keyboard event path.
+        // Only the dedicated, origin-restricted TV view permits audible autoplay.
+        window
+            .with_webview(|view| {
+                if let Some(settings) = view.inner().settings() {
+                    settings.set_media_playback_requires_user_gesture(false);
+                }
+            })
+            .map_err(|error| error.to_string())?;
+    }
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(20));
