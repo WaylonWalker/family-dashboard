@@ -260,3 +260,14 @@ the separate first-frame event to confirm that video actually arrived.
 
 Background TV uses its own playback heartbeat. It reports the active
 playback sequence, pause state, and displayed playback error separately.
+
+### Start menu
+
+The launcher shows the currently running AppImage version. **Check for update**
+downloads a verified update without restarting the app. Reopen Family HQ Deck
+to activate a staged release. **Uninstall** asks for confirmation and uses the
+same local uninstall script as the download page.
+
+The theme selector can apply one palette to the launcher and both kiosk
+windows. It affects the Deck's web chrome locally and leaves the services'
+stored preferences and Background TV's server-generated graphics alone.
