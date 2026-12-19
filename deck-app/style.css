@@ -14,3 +14,5 @@ button span { font-size: 1.4rem; font-weight: 750; }
 button small { color: #cbd5e1; margin-top: .5rem; }
 #status { color: #fca5a5; min-height: 1.5em; }
 @media (max-width: 600px) { main { padding: 24px; } .modes { grid-template-columns: 1fr; } }
+
+.controls { color: #cbd5e1; font-size: .85rem; margin: 1.25rem 0 0; }

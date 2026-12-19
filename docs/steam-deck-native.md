@@ -173,3 +173,51 @@ chmod +x ./family-hq-deck-install
 CI also runs a fake-AppImage packaging smoke test in a temporary directory;
 that fixture is never a playable release. Runtime decoding, audio and
 display automation require physical Steam Deck verification.
+
+
+## Controller and keyboard navigation (no Steam registration)
+
+The native launcher reads readable standard Linux gamepad devices (evdev) in
+Desktop Mode. It never grabs an input device, changes its permissions, runs as
+root, registers a Steam app or requires Steamworks. It discovers newly
+connected USB/Bluetooth controllers, applies stick dead zones and repeats
+directional actions while held. Input is delivered only to the focused app
+window. Keyboard input is always available, including desktop controller
+mappings that emit normal key events.
+
+| Action | Controller | Keyboard |
+| --- | --- | --- |
+| Move focus | D-pad, left stick | Arrow keys (outside form fields) |
+| Activate | A (south) | Enter / Space on standard controls |
+| Return to launcher / close keyboard | B (east) | Esc |
+| Sequential focus | LB / RB | Shift+Tab / Tab |
+| Scroll | Right stick | Page Up / Page Down or normal scrolling |
+| Open/close on-screen keyboard for selected text field | X (west) | F2; physical typing also works |
+| Play/pause HTML media | Y (north) or Start | Media Play/Pause |
+
+The same spatial focus helper runs in both approved kiosk origins. The
+webviews retain their own authentication, navigation, form submission and
+media logic. The controller keyboard can enter common letters, digits and
+punctuation into supported text fields; physical keyboards remain the fallback
+for characters outside its layout. Controller Back closes the kiosk window
+rather than invoking a browser history navigation. The launcher does not
+inject controls into a third-party authentication origin. An on-screen
+keyboard is not a substitute for the system IME or a password manager.
+
+A gamepad must expose standard positional buttons and readable evdev nodes.
+If no device is readable, keyboard/controller-as-keyboard input still works.
+Do not loosen global /dev/input permissions to make this application work.
+Some Steam desktop mappings may emit keyboard/mouse events in addition to
+evdev; check for double actions on hardware before adjusting mappings.
+
+Run `node --test tests/deck-navigation.test.cjs` and
+`cargo test --locked --manifest-path src-tauri/Cargo.toml`. The native CI job
+runs these before bundling. Tests cover directional selection, button/axis
+mapping and origin restrictions; they do **not** prove real Deck input
+permissions, compatibility, focus, pairing, playback or autoplay.
+Test on the physical Deck: each control in both kiosks, connected controller
+hotplug, stick repeat, editing and the on-screen keyboard, Escape/B return,
+focus switching to another application, and sleep/resume. Nonstandard
+controllers, pages with custom widgets/canvas/iframes, browser media activation
+policies, and third-party login screens may require site-specific handling.
+Global hotkeys and dock activation are separate from focused app navigation.

@@ -702,6 +702,7 @@ dependencies = [
 name = "family-hq-deck"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "tauri",
  "tauri-build",
 ]

@@ -1,0 +1,271 @@
+/* Shared keyboard/controller navigation for the local launcher and approved kiosks. */
+(() => {
+  "use strict";
+
+  // Choose an element in the requested half-plane, preferring the same row/column.
+  function directional(from, candidates, direction) {
+    const vertical = direction === "up" || direction === "down";
+    const sign = direction === "up" || direction === "left" ? -1 : 1;
+    const center = (r, v) => v ? (r.top + r.bottom) / 2 : (r.left + r.right) / 2;
+    let best = null, score = Infinity;
+    for (const candidate of candidates) {
+      const r = candidate.rect;
+      const along = sign * (center(r, vertical) - center(from, vertical));
+      if (along <= 1) continue;
+      const cross = Math.abs(center(r, !vertical) - center(from, !vertical));
+      const separated = vertical
+        ? Math.max(0, r.left - from.right, from.left - r.right)
+        : Math.max(0, r.top - from.bottom, from.top - r.bottom);
+      const cost = along + cross * 0.5 + separated * 3;
+      if (cost < score) { best = candidate.element; score = cost; }
+    }
+    return best;
+  }
+
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = { directional };
+    return;
+  }
+  const launcher = (location.protocol === "tauri:" && location.hostname === "localhost")
+    || (["http:", "https:"].includes(location.protocol) && location.hostname === "tauri.localhost");
+  const kiosk = ["https://family.waylonwalker.com", "https://tv.wayl.one"].includes(location.origin);
+  if (window !== window.top || (!launcher && !kiosk) || window.__familyHQDeckInput) return;
+
+  const selector = "a[href],button,input:not([type=hidden]),select,textarea,summary,[contenteditable=true],[tabindex],[role=button],[role=link],[role=checkbox],[role=menuitem]";
+  const textInput = el => el && (
+    el.matches("textarea,[contenteditable=true]") ||
+    (el.matches("input") && ["text","search","url","tel","email","password","number"].includes(el.type))
+  );
+  let keyboard = null;
+  let highlighted = null;
+
+  function active() {
+    return keyboard ? keyboard.root.activeElement : document.activeElement;
+  }
+  function candidates() {
+    return [...(keyboard ? keyboard.root : document).querySelectorAll(selector)]
+      .filter(el => {
+        const box = el.getBoundingClientRect();
+        const style = getComputedStyle(el);
+        return !el.matches(":disabled,[aria-disabled=true]") &&
+          !el.closest("[inert],[aria-hidden=true],[hidden]") &&
+          !(el.hasAttribute("tabindex") && el.tabIndex < 0) &&
+          box.width > 0 && box.height > 0 && style.visibility === "visible" &&
+          style.display !== "none" && Number(style.opacity) !== 0;
+      });
+  }
+  function clearHighlight() {
+    if (highlighted) {
+      highlighted.el.style.outline = highlighted.outline;
+      highlighted.el.style.outlineOffset = highlighted.offset;
+      highlighted = null;
+    }
+  }
+  function focus(el) {
+    if (!el) return;
+    clearHighlight();
+    el.focus({ preventScroll: true });
+    if (active() !== el) return;
+    highlighted = { el, outline: el.style.outline, offset: el.style.outlineOffset };
+    el.style.outline = "3px solid #60a5fa";
+    el.style.outlineOffset = "3px";
+    el.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+  document.addEventListener("pointerdown", clearHighlight, true);
+  document.addEventListener("focusin", () => {
+    if (highlighted && active() !== highlighted.el) clearHighlight();
+  });
+
+  function scroll(direction) {
+    const vertical = direction === "up" || direction === "down";
+    const amount = direction === "up" || direction === "left" ? -140 : 140;
+    let el = active();
+    while (el && el !== document.body) {
+      const style = getComputedStyle(el);
+      const extent = vertical ? el.scrollHeight - el.clientHeight : el.scrollWidth - el.clientWidth;
+      const at = vertical ? el.scrollTop : el.scrollLeft;
+      if (["auto", "scroll"].includes(vertical ? style.overflowY : style.overflowX)
+        && extent > 1 && (amount < 0 ? at > 0 : at < extent - 1)) {
+        el.scrollBy(vertical ? { top: amount } : { left: amount });
+        return;
+      }
+      el = el.parentElement;
+    }
+    window.scrollBy(vertical ? { top: amount } : { left: amount });
+  }
+  function change(el) {
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  function move(direction) {
+    const items = candidates();
+    const current = active();
+    if (!items.includes(current)) { focus(items[0]); return; }
+    if (!keyboard && current.matches("select,input[type=range]") &&
+        ["left", "right"].includes(direction)) {
+      const delta = direction === "left" ? -1 : 1;
+      if (current.matches("select")) {
+        let next = current.selectedIndex + delta;
+        while (current.options[next]?.disabled) next += delta;
+        if (!current.options[next]) return;
+        current.selectedIndex = next;
+      } else if (delta < 0) current.stepDown(); else current.stepUp();
+      change(current);
+      return;
+    }
+    const next = directional(current.getBoundingClientRect(), items
+      .filter(el => el !== current).map(el => ({ element: el, rect: el.getBoundingClientRect() })), direction);
+    if (next) focus(next);
+    else scroll(direction);
+  }
+  function sequential(delta) {
+    const items = candidates();
+    if (!items.length) return;
+    const i = items.indexOf(active());
+    focus(items[i < 0 ? (delta > 0 ? 0 : items.length - 1) : (i + delta + items.length) % items.length]);
+  }
+
+  function closeKeyboard() {
+    if (!keyboard) return;
+    const { host, target } = keyboard;
+    clearHighlight();
+    keyboard = null;
+    host.remove();
+    if (target.isConnected) focus(target);
+  }
+  function insert(target, value) {
+    if (!target.isConnected || target.readOnly || target.disabled) return;
+    if (target.isContentEditable) {
+      const key = active();
+      target.focus();
+      try {
+        const selection = window.getSelection();
+        if (keyboard.range && target.contains(keyboard.range.commonAncestorContainer)) {
+          selection.removeAllRanges();
+          selection.addRange(keyboard.range);
+        }
+        document.execCommand(value === "⌫" ? "delete" : "insertText", false, value === "⌫" ? null : value);
+        keyboard.range = selection.rangeCount ? selection.getRangeAt(0).cloneRange() : null;
+      } finally {
+        focus(key);
+      }
+      return;
+    }
+    let start = target.selectionStart ?? target.value.length;
+    let end = target.selectionEnd ?? start;
+    if (value === "⌫" && start === end) {
+      // Delete a Unicode code point rather than leaving half a surrogate pair.
+      start -= [...target.value.slice(0, start)].at(-1)?.length ?? 0;
+    }
+    const replacement = value === "⌫" ? "" : value;
+    const next = target.value.slice(0, start) + replacement + target.value.slice(end);
+    if (target.maxLength >= 0 && next.length > target.maxLength) return;
+    const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(target), "value")?.set;
+    if (setter) setter.call(target, next);
+    else target.value = next;
+    try { target.setSelectionRange(start + replacement.length, start + replacement.length); } catch {}
+    change(target);
+  }
+  function openKeyboard(target) {
+    if (keyboard || !textInput(target) || target.readOnly || target.disabled || !document.body) return;
+    const host = document.createElement("div");
+    Object.assign(host.style, { position: "fixed", zIndex: "2147483647", inset: "0",
+      background: "#000a", display: "grid", alignItems: "end", padding: "12px", overflow: "auto" });
+    const root = host.attachShadow({ mode: "open" });
+    const panel = document.createElement("div");
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-label", "On-screen keyboard");
+    Object.assign(panel.style, { background: "#182538", color: "#fff", padding: "12px",
+      borderRadius: "12px", width: "min(100%, 850px)", margin: "0 auto",
+      boxSizing: "border-box", font: "18px system-ui", boxShadow: "0 0 24px #000b" });
+    const heading = document.createElement("div");
+    heading.textContent = "On-screen keyboard · B / Esc to close";
+    heading.style.marginBottom = "8px";
+    panel.append(heading);
+    root.append(panel);
+    const selection = window.getSelection();
+    const range = target.isContentEditable && selection?.rangeCount &&
+      target.contains(selection.getRangeAt(0).commonAncestorContainer)
+      ? selection.getRangeAt(0).cloneRange() : null;
+    keyboard = { host, root, target, upper: false, range };
+    function addRow(values) {
+      const row = document.createElement("div");
+      Object.assign(row.style, { display: "flex", gap: "5px", margin: "5px 0" });
+      for (const value of values) {
+        const key = document.createElement("button");
+        key.type = "button";
+        key.dataset.key = value;
+        key.textContent = value === " " ? "Space" : value;
+        Object.assign(key.style, { flex: value === " " ? "4" : "1", minWidth: "0",
+          height: "42px", background: "#334155", border: "1px solid #64748b",
+          color: "#fff", borderRadius: "6px", font: "inherit", cursor: "pointer" });
+        key.addEventListener("click", () => {
+          if (value === "Done") closeKeyboard();
+          else if (value === "Shift") {
+            keyboard.upper = !keyboard.upper;
+            for (const other of root.querySelectorAll("[data-key]"))
+              if (/^[a-z]$/.test(other.dataset.key)) other.textContent = keyboard.upper ? other.dataset.key.toUpperCase() : other.dataset.key;
+          } else insert(target, keyboard.upper ? value.toUpperCase() : value);
+        });
+        row.append(key);
+      }
+      panel.append(row);
+    }
+    addRow([...("1234567890")]);
+    addRow([...("qwertyuiop")]);
+    addRow([...("asdfghjkl")]);
+    addRow([...("zxcvbnm")]);
+    addRow(["@", ".", "-", "_", "+", "/", ":", "?", "!", "#"]);
+    addRow(["$", "%", "^", "&", "*", "(", ")", "=", "'", '"']);
+    addRow(["[", "]", "{", "}", ";", ",", "\\", "|", "<", ">"]);
+    addRow(["Shift", " ", "⌫", "Done"]);
+    document.body.append(host);
+    focus(root.querySelector("button"));
+  }
+  function activate() {
+    const current = active();
+    if (!candidates().includes(current)) { focus(candidates()[0]); return; }
+    if (textInput(current)) { openKeyboard(current); return; }
+    // Native click semantics for buttons, links, checkboxes, etc.
+    current.click();
+  }
+  function playPause() {
+    const media = [...document.querySelectorAll("video,audio")];
+    const player = media.find(el => !el.paused && !el.ended)
+      || media.find(el => el.readyState > 0);
+    if (player) {
+      if (!player.paused) player.pause();
+      else player.play().catch(() => {});
+    }
+  }
+  function back() {
+    if (keyboard) { closeKeyboard(); return; }
+    if (kiosk) location.assign(location.origin + "/__family_hq_deck_back");
+  }
+  function action(name) {
+    if (["up","down","left","right"].includes(name)) move(name);
+    else if (["scrollup","scrolldown","scrollleft","scrollright"].includes(name)) scroll(name.slice(6));
+    else if (name === "activate") activate();
+    else if (name === "back") back();
+    else if (name === "previous") sequential(-1);
+    else if (name === "next") sequential(1);
+    else if (name === "keyboard") keyboard ? closeKeyboard() : openKeyboard(active());
+    else if (name === "playpause" && !keyboard) playPause();
+  }
+  window.__familyHQDeckInput = action;
+  document.addEventListener("keydown", event => {
+    if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
+    const current = active();
+    let name;
+    if (event.key === "Escape") name = "back";
+    else if (event.key === "F2") name = "keyboard";
+    else if (event.key === "MediaPlayPause") name = "playpause";
+    else if (event.key.startsWith("Arrow") && (keyboard ||
+      !current?.matches("input, textarea, select, [contenteditable=true]"))) name = event.key.slice(5).toLowerCase();
+    else if (keyboard && event.key === "Tab") name = event.shiftKey ? "previous" : "next";
+    else if (event.key === "Enter" && !candidates().includes(current) && !textInput(current)) name = "activate";
+    if (!name || (event.repeat && ["back","keyboard","playpause"].includes(name))) return;
+    event.preventDefault();
+    action(name);
+  });
+})();

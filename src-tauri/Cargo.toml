@@ -10,3 +10,6 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = [] }
 
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
