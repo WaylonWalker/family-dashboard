@@ -41,7 +41,43 @@
       strip.hidden = !messages.length || Boolean(rail && !rail.hidden);
     }
   }
+  function renderSchedule(rail) {
+    const sidebar = document.querySelector("#family-rail");
+    if (!sidebar) return;
+    let section = sidebar.querySelector("[data-family-schedule]");
+    if (!section) {
+      section = document.createElement("section");
+      section.dataset.familySchedule = "";
+      sidebar.querySelector(".family-rail-clock")?.after(section);
+    }
+    section.replaceChildren();
+    if (!rail) return;
+    if (rail.temp || rail.condition || rail.wear) {
+      const weather = document.createElement("strong");
+      weather.textContent = [rail.temp, rail.condition].filter(Boolean).join(" · ");
+      const wear = document.createElement("p");
+      wear.textContent = rail.wear ? "Wear: " + rail.wear : "";
+      section.append(weather, wear);
+    }
+    const today = document.createElement("h3");
+    today.textContent = "Today";
+    section.append(today);
+    const list = document.createElement("ul");
+    Object.assign(list.style, { paddingLeft: "1.2em", margin: "0" });
+    for (const event of (Array.isArray(rail.events) ? rail.events : []).slice(0, 12)) {
+      const item = document.createElement("li");
+      item.textContent = [event.time, event.title].filter(Boolean).join(" · ");
+      list.append(item);
+    }
+    if (!list.children.length) {
+      const empty = document.createElement("p");
+      empty.textContent = "No events today";
+      section.append(empty);
+    } else section.append(list);
+  }
+
   window.__familyHQDeckAlerts = value => {
+    renderSchedule(value.rail);
     snapshot = value;
     expires = Date.now() + 75000;
     draw();

@@ -8,7 +8,7 @@ use tauri::{webview::Color, Manager, WebviewUrl, WebviewWindowBuilder};
 mod controller;
 
 struct HomeBrief(Mutex<String>);
-struct DeckAlerts(Mutex<(bool, u64)>);
+struct DeckAlerts(Mutex<(bool, u64, serde_json::Value)>);
 const ALERTS: &str = include_str!("../../deck-app/alerts.js");
 const ALERT_FEED: &str = include_str!("../../deck-app/alert-feed.js");
 
@@ -173,7 +173,11 @@ fn show_mode(app: &tauri::AppHandle, mode: &str, palette: Option<String>) -> Res
     let (label, title, url) = match mode {
         "family" => ("family-hq", "Family HQ", FAMILY_HQ),
         "tv" => ("background-tv", "Background TV", BACKGROUND_TV),
-        "cameras" => ("cameras", "Cameras", FAMILY_HQ),
+        "cameras" => (
+            "cameras",
+            "Cameras",
+            "https://family.waylonwalker.com/kiosk/deck-cameras",
+        ),
         _ => return Err("unknown launch mode".into()),
     };
     if let Some(window) = app.get_webview_window(label) {
@@ -208,7 +212,13 @@ fn show_mode(app: &tauri::AppHandle, mode: &str, palette: Option<String>) -> Res
     if let Some(([red, green, blue], colors)) = palette.as_deref().and_then(shared_palette) {
         background = Color(red, green, blue, 255);
         let origin = url
-            .strip_suffix(if mode == "tv" { "/pair" } else { "/kiosk" })
+            .strip_suffix(if mode == "tv" {
+                "/pair"
+            } else if mode == "cameras" {
+                "/kiosk/deck-cameras"
+            } else {
+                "/kiosk"
+            })
             .unwrap_or(url);
         let names = if mode == "tv" {
             [
@@ -259,13 +269,26 @@ fn show_mode(app: &tauri::AppHandle, mode: &str, palette: Option<String>) -> Res
             && !loaded.swap(true, Ordering::AcqRel)
         {
             if let Ok(state) = window.state::<DeckAlerts>().0.lock() {
-                send_alerts(&window, *state);
+                send_alerts(&window, &state);
             }
             let _ = window.show();
             let _ = window.set_focus();
         }
     })
     .on_navigation(move |url| {
+        if label == "cameras" && allowed_url(label, url) && url.path() == "/kiosk" {
+            let app = handle.clone();
+            let _ = handle.run_on_main_thread(move || {
+                if let Some(window) = app.get_webview_window("cameras") {
+                    let _ = window.navigate(
+                        "https://family.waylonwalker.com/kiosk/deck-cameras"
+                            .parse()
+                            .unwrap(),
+                    );
+                }
+            });
+            return false;
+        }
         if matches!(label, "family-hq" | "cameras")
             && allowed_url(label, url)
             && url.path() == BRIEF_PATH
@@ -392,14 +415,20 @@ fn show_mode(app: &tauri::AppHandle, mode: &str, palette: Option<String>) -> Res
     Ok(())
 }
 
-fn send_alerts(window: &tauri::WebviewWindow, (sensor, leave): (bool, u64)) {
+fn send_alerts(
+    window: &tauri::WebviewWindow,
+    (sensor, leave, rail): &(bool, u64, serde_json::Value),
+) {
     if window
         .url()
         .is_ok_and(|url| allowed_url(window.label(), &url))
     {
-        let _ = window.eval(format!(
-            "window.__familyHQDeckAlerts?.({{sensor:{sensor},leave:{leave}}})"
-        ));
+        let payload = if window.label() == "background-tv" {
+            serde_json::json!({ "sensor": sensor, "leave": leave, "rail": rail })
+        } else {
+            serde_json::json!({ "sensor": sensor, "leave": leave })
+        };
+        let _ = window.eval(format!("window.__familyHQDeckAlerts?.({payload})"));
     }
 }
 
@@ -423,19 +452,24 @@ fn start_alert_feed(app: &tauri::AppHandle) -> tauri::Result<()> {
         if url.path() == "/__family_hq_deck_alerts" {
             let mut sensor = false;
             let mut leave = 0;
+            let mut rail = serde_json::Value::Null;
             for (key, value) in url.query_pairs() {
                 match key.as_ref() {
                     "sensor" => sensor = value == "true",
                     "leave" => leave = value.parse::<u64>().unwrap_or_default(),
+                    "rail" if value.len() <= 8192 => {
+                        rail = serde_json::from_str(&value).unwrap_or_default()
+                    }
                     _ => {}
                 }
             }
+            let snapshot = (sensor, leave, rail);
             if let Ok(mut state) = handle.state::<DeckAlerts>().0.lock() {
-                *state = (sensor, leave);
+                *state = snapshot.clone();
             }
             for (label, window) in handle.webview_windows() {
                 if label != "deck-alerts" {
-                    send_alerts(&window, (sensor, leave));
+                    send_alerts(&window, &snapshot);
                 }
             }
             return false;
@@ -449,7 +483,7 @@ fn start_alert_feed(app: &tauri::AppHandle) -> tauri::Result<()> {
 fn main() {
     tauri::Builder::default()
         .manage(HomeBrief(Mutex::new(String::new())))
-        .manage(DeckAlerts(Mutex::new((false, 0))))
+        .manage(DeckAlerts(Mutex::new((false, 0, serde_json::Value::Null))))
         .setup(|app| {
             if let Some(main) = app.get_webview_window("main") {
                 let handle = app.handle().clone();

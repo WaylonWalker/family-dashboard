@@ -2009,8 +2009,34 @@ func (a *app) deckStatus(w http.ResponseWriter, r *http.Request) {
 	if !leave.IsZero() {
 		leaveAt = leave.UnixMilli()
 	}
+	type sidebarEvent struct {
+		Title string `json:"title"`
+		Time  string `json:"time"`
+	}
+	events := make([]sidebarEvent, 0, 12)
+	for _, event := range page.Events {
+		start, err := time.Parse(time.RFC3339, event.Start)
+		end, endErr := time.Parse(time.RFC3339, event.End)
+		date := now.In(a.tz).Format("2006-01-02")
+		if err != nil || (start.In(a.tz).Format("2006-01-02") != date &&
+			!(start.Before(now) && endErr == nil && end.After(now))) {
+			continue
+		}
+		clock := event.Time
+		if event.AllDay {
+			clock = "All day"
+		}
+		events = append(events, sidebarEvent{Title: event.Title, Time: clock})
+		if len(events) == 12 {
+			break
+		}
+	}
+	rail, _ := json.Marshal(map[string]any{
+		"temp": page.Weather.Current.Temp, "condition": page.Weather.Current.Condition,
+		"wear": page.Weather.Current.Wear, "events": events,
+	})
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = fmt.Fprintf(w, `<!doctype html><html lang="en"><title>Family HQ display alerts</title><body data-deck-status="1" data-sensor="%t" data-leave-at="%d"></body></html>`, sensorWarning, leaveAt)
+	_, _ = fmt.Fprintf(w, `<!doctype html><html lang="en"><title>Family HQ display alerts</title><body data-deck-status="1" data-sensor="%t" data-leave-at="%d" data-rail="%s"></body></html>`, sensorWarning, leaveAt, template.HTMLEscapeString(string(rail)))
 }
 
 func (a *app) routes() http.Handler {
@@ -2036,6 +2062,14 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("GET /api/essentials/cameras/{camera}/snapshot", a.requireDashboardReader(a.essentialsCameraSnapshot))
 	mux.HandleFunc("GET /api/essentials/cameras/{camera}/live", a.requireDashboardReader(a.essentialsCameraLive))
 	mux.HandleFunc("GET /kiosk/deck-status", a.deckStatus)
+	mux.HandleFunc("GET /kiosk/deck-cameras", a.deckCameraPage)
+	mux.HandleFunc("GET /kiosk/deck-cameras.js", func(w http.ResponseWriter, r *http.Request) {
+		serveDeckCameraAsset(w, "deck-cameras.js", "application/javascript; charset=utf-8")
+	})
+	mux.HandleFunc("GET /kiosk/deck-cameras.css", func(w http.ResponseWriter, r *http.Request) {
+		serveDeckCameraAsset(w, "deck-cameras.css", "text/css; charset=utf-8")
+	})
+	mux.HandleFunc("GET /kiosk/api/recording/{camera}", a.deckCameraRecording)
 	mux.HandleFunc("GET /kiosk/api/essentials/sensors", a.requireDashboardReader(a.essentialsSensors))
 	mux.HandleFunc("GET /kiosk/api/essentials/cameras", a.requireDashboardReader(a.essentialsCameras))
 	mux.HandleFunc("GET /kiosk/api/essentials/cameras/{camera}/snapshot", a.requireDashboardReader(a.essentialsCameraSnapshot))
