@@ -29,7 +29,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: dashboard
-          image: registry.wayl.one/family-dashboard:sha-0c33b411b1609bb75b8d4c17998a1962f731b969@sha256:6f30078913901507da652d5ccd417fb180b3557204aa9e90b34ae577d96c3dfc
+          image: registry.wayl.one/family-dashboard:sha-189f444a7aa1515215e4539d019fe1032f7c368e@sha256:acdf4ae9ee5c5f1123e985659789888fb01415f5ad266a1e3c921f4b22de84a4
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
