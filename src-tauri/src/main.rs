@@ -423,11 +423,7 @@ fn send_alerts(
         .url()
         .is_ok_and(|url| allowed_url(window.label(), &url))
     {
-        let payload = if window.label() == "background-tv" {
-            serde_json::json!({ "sensor": sensor, "leave": leave, "rail": rail })
-        } else {
-            serde_json::json!({ "sensor": sensor, "leave": leave })
-        };
+        let payload = serde_json::json!({ "sensor": sensor, "leave": leave, "rail": rail });
         let _ = window.eval(format!("window.__familyHQDeckAlerts?.({payload})"));
     }
 }

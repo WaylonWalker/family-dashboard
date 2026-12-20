@@ -124,7 +124,7 @@ func (a *app) deckCameraTelemetry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch input.Event {
-	case "history_gap", "history_failed", "history_hls_fallback", "history_started", "video_decode_failed", "live_disconnected", "live_started":
+	case "history_gap", "history_failed", "history_buffering", "history_hls_fallback", "history_started", "video_decode_failed", "live_disconnected", "live_started":
 		log.Printf("deck_camera status=%s", input.Event)
 	default:
 		http.Error(w, "Invalid camera event", http.StatusBadRequest)
@@ -289,4 +289,58 @@ func (a *app) deckCameraMedia(w http.ResponseWriter, r *http.Request, path strin
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(response.StatusCode)
 	_, _ = io.Copy(w, response.Body)
+}
+
+func (a *app) deckCameraActivity(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	if !a.frame(r) {
+		http.Error(w, "Pair Family HQ to view camera activity", http.StatusForbidden)
+		return
+	}
+	camera := r.PathValue("camera")
+	at, err := strconv.ParseInt(r.URL.Query().Get("at"), 10, 64)
+	now := a.now().Unix()
+	if err != nil || !deckCameraName.MatchString(camera) || at < now-86400 || at > now+5 {
+		http.Error(w, "Invalid camera or time", http.StatusBadRequest)
+		return
+	}
+	end := min(at+900, now)
+	response, err := a.frigateRequest(r, fmt.Sprintf("/api/%s/recordings?after=%d&before=%d", camera, end-1800, end))
+	if err != nil {
+		http.Error(w, "Camera activity unavailable", http.StatusBadGateway)
+		return
+	}
+	defer response.Body.Close()
+	var spans []struct {
+		Start   float64 `json:"start_time"`
+		Motion  int     `json:"motion"`
+		Objects int     `json:"objects"`
+	}
+	if response.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(response.Body, 2<<20)).Decode(&spans) != nil {
+		http.Error(w, "Camera activity unavailable", http.StatusBadGateway)
+		return
+	}
+	type activity struct {
+		At        int64 `json:"at"`
+		Detection bool  `json:"detection"`
+	}
+	minutes := make(map[int64]activity)
+	for _, span := range spans {
+		if span.Motion <= 0 && span.Objects <= 0 {
+			continue
+		}
+		stamp := int64(span.Start)
+		bucket := stamp / 60
+		current, ok := minutes[bucket]
+		if !ok || (span.Objects > 0 && !current.Detection) || ((span.Objects > 0) == current.Detection && stamp < current.At) {
+			minutes[bucket] = activity{stamp, span.Objects > 0}
+		}
+	}
+	output := make([]activity, 0, len(minutes))
+	for _, mark := range minutes {
+		output = append(output, mark)
+	}
+	sort.Slice(output, func(i, j int) bool { return output[i].At < output[j].At })
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(output)
 }

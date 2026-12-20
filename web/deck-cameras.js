@@ -4,6 +4,23 @@ const video = $("video"), grid = $("grid"), timeline = $("timeline");
 const cameras = [];
 let selected = 0, target = null, paused = false, socket, mediaURL, request, pending, generation = 0;
 let clipStart = null, clipEnd = null;
+let zoom = 1, panX = 0, panY = 0, master = 0, gridRequest;
+const speed = $("speed");
+function framing() {
+  const viewport = $("viewport");
+  viewport.style.setProperty("--zoom", zoom);
+  viewport.style.setProperty("--pan-x", panX + "px");
+  viewport.style.setProperty("--pan-y", panY + "px");
+}
+function zoomBy(delta) {
+  zoom = Math.max(1, Math.min(4, zoom + delta));
+  if (zoom === 1) { panX = 0; panY = 0; }
+  framing();
+}
+$("zoom-in").onclick = () => zoomBy(.25);
+$("zoom-out").onclick = () => zoomBy(-.25);
+speed.onchange = () => { video.playbackRate = target === null ? 1 : Number(speed.value); };
+
 const preview = $("preview"), prepared = $("prepared-preview");
 let hls = null, preparedTarget, previewSerial = 0;
 const previewIndexes = new Map();
@@ -27,7 +44,10 @@ function status(text) { $("status").textContent = text; }
 function timestamp() { return scrubbing || clipStart === null ? target : clipStart + Math.floor(video.currentTime); }
 function paint() {
   const time = timestamp(), behind = time === null ? 0 : Math.max(1, now() - time);
-  $("position").textContent = $("player").hidden ? "Live grid" : cameras[selected] + (time === null
+  $("camera-clock").textContent = new Date().toLocaleTimeString([], {hour:"numeric",minute:"2-digit"});
+  $("preview-label").hidden = !scrubbing;
+  speed.disabled = time === null;
+  $("position").textContent = ($("player").hidden ? "Grid" : cameras[selected]) + (paused && time !== null ? " · PAUSED" : "") + (time === null
     ? " · LIVE" : " · " + new Date(time * 1000).toLocaleString() + " · " + Math.ceil(behind / 60) + " min behind");
   timeline.max = now() - 10;
   timeline.min = now() - 86400;
@@ -45,7 +65,7 @@ function stop() {
   if (mediaURL) URL.revokeObjectURL(mediaURL);
   mediaURL = null; clipStart = null; clipEnd = null;
 }
-function play() { if (!paused) video.play().catch(() => status("Press A to play")); }
+function play() { video.playbackRate = target === null ? 1 : Number(speed.value); if (!paused) video.play().catch(() => status("Press A to play")); }
 function live() {
   stop();
   scrubbing = false; hidePreview();
@@ -219,8 +239,16 @@ function select(index) {
   $("player").hidden = false;
   if (time === null) live(); else recording(time);
   paint();
+  activity();
 }
 function seek(time) {
+  if ($("player").hidden) {
+    target = Math.max(now()-86400, Math.min(now()-10, Math.round(time)));
+    paint();
+    clearTimeout(gridRequest);
+    gridRequest = setTimeout(() => { snapshots(); activity(); }, 280);
+    return;
+  }
   if (!scrubbing) {
     video.pause();
     if (socket || clipStart === null) stop();
@@ -241,7 +269,8 @@ function seek(time) {
 preview.addEventListener("load", () => { if (scrubbing) preview.hidden = false; });
 preview.addEventListener("error", () => { preview.hidden = true; });
 function back() {
-  stop(); target = null; scrubbing = false; hidePreview();
+  const at = timestamp();
+  stop(); target = at; scrubbing = false; hidePreview();
   $("player").hidden = true; grid.hidden = false;
   renderGrid(true);
   status(""); paint();
@@ -249,17 +278,29 @@ function back() {
 function toggle() {
   paused = !video.paused;
   if (paused) {
-    if (target === null) recording(now()-10);
-    else video.pause();
+    if (target === null) {
+      target = now()-10;
+      paint();
+      recording(target);
+    } else video.pause();
   } else play();
   $("pause").textContent = paused ? "Play" : "Pause";
+  paint();
 }
 $("previous").onclick = () => select(selected-1);
 $("next").onclick = () => select(selected+1);
 $("pause").onclick = toggle;
-$("live").onclick = () => { paused = false; live(); paint(); };
+$("live").onclick = () => { paused = false; if ($("player").hidden) { target=null; stop(); renderGrid(); } else live(); paint(); };
+$("review").onclick = () => seek((timestamp() ?? now()) - 60);
 $("back").onclick = back;
 timeline.oninput = () => seek(Number(timeline.value));
+let stalled;
+video.addEventListener("waiting", () => {
+  clearTimeout(stalled);
+  if (target !== null && !paused && !scrubbing) stalled = setTimeout(() => report("history_buffering"), 1000);
+});
+for (const name of ["playing", "pause", "seeking", "emptied"]) video.addEventListener(name, () => clearTimeout(stalled));
+
 video.addEventListener("loadeddata", () => { if (!scrubbing) hidePreview(); status(""); report(target === null ? "live_started" : "history_started"); });
 video.addEventListener("error", () => { if (video.getAttribute("src")) { report("video_decode_failed"); status("Video unavailable for this camera and time."); } });
 video.addEventListener("ended", () => { if (clipEnd > clipStart && clipEnd < now()-10) recording(clipEnd); });
@@ -267,6 +308,15 @@ window.addEventListener("family-hq-deck-camera-control", event => {
   const { action, strength } = event.detail;
   if (action === "mute") {
     cycleLayout();
+    event.preventDefault(); return;
+  }
+  if (action.startsWith("scrub")) {
+    seek((timestamp() ?? now()-10) + (action === "scrubleft" ? -1 : 1) * (1 + 12 * strength));
+    event.preventDefault(); return;
+  }
+  if (!$("player").hidden && action.startsWith("scroll")) {
+    if (action === "scrollup" || action === "scrolldown") zoomBy(action === "scrollup" ? .15 : -.15);
+    else if (zoom > 1) { panX = Math.max(-200, Math.min(200, panX + (action === "scrollleft" ? -12 : 12))); framing(); }
     event.preventDefault(); return;
   }
   if ($("player").hidden) {
@@ -279,40 +329,49 @@ window.addEventListener("family-hq-deck-camera-control", event => {
   if (action === "back") back();
   else if ((action === "left" || action === "right") && document.activeElement !== timeline) select(selected + (action === "left" ? -1 : 1));
   else if (action === "activate" && !document.activeElement.closest("#transport")) toggle();
-  else if (action.startsWith("scrub")) seek((timestamp() ?? now()-10) + (action === "scrubleft" ? -1 : 1) * (1 + 12 * strength));
   else return;
   event.preventDefault();
 });
 window.addEventListener("pagehide", stop);
 function snapshots() {
   if (!grid.hidden && !document.hidden) grid.querySelectorAll("img").forEach(img => {
-    img.src = img.dataset.base + "?height=360&refresh=" + Date.now();
+    const source = target === null ? img.dataset.base + "?height=360&refresh=" + Date.now()
+      : "/kiosk/api/recording-preview/" + img.dataset.camera + "?at=" + target;
+    if (img.getAttribute("src") !== source) img.src = source;
   });
 }
 function renderGrid(focus = false) {
   const [key, label, count] = layouts[layoutIndex];
   const start = Math.floor(selected / count) * count;
-  const visible = cameras.slice(start, start + count);
+  const visible = cameras.slice(start, start + count).map((camera, slot) => ({camera,index:start+slot}));
+  if (key === "stack" || key === "filmstrip") visible.sort((a,b) => Number(b.index === master) - Number(a.index === master));
   grid.dataset.layout = key;
   grid.dataset.count = visible.length;
   grid.toggleAttribute("data-many", visible.length > 1);
   $("layout").textContent = label + (cameras.length > count
     ? " · " + (Math.floor(start/count)+1) + "/" + Math.ceil(cameras.length/count) : "");
   grid.replaceChildren();
-  visible.forEach((camera, slot) => {
-    const index = start + slot;
+  visible.forEach(({camera,index}) => {
     const button = document.createElement("button"), image = document.createElement("img");
     const caption = document.createElement("span");
     caption.textContent = camera;
     image.alt = "";
+    image.dataset.camera = encodeURIComponent(camera);
+    button.dataset.index = index;
     image.dataset.base = "/kiosk/api/essentials/cameras/" + encodeURIComponent(camera) + "/snapshot";
     button.append(image, caption);
     button.onfocus = () => { selected = index; };
-    button.onclick = () => { select(index); $("live").focus(); };
+    button.onclick = () => {
+      if ((key === "stack" || key === "filmstrip") && master !== index) {
+        master = selected = index;
+        renderGrid(true);
+      } else { select(index); $("live").focus(); }
+    };
     grid.append(button);
   });
   snapshots();
-  if (focus) grid.children[selected - start]?.focus();
+  if (focus) grid.querySelector(`[data-index="${selected}"]`)?.focus();
+  activity();
 }
 function cycleLayout() {
   layoutIndex = (layoutIndex + 1) % layouts.length;
@@ -323,7 +382,7 @@ function cycleLayout() {
 function pageBy(delta) {
   if (!cameras.length) return;
   const count = layouts[layoutIndex][2], pages = Math.ceil(cameras.length / count);
-  selected = ((Math.floor(selected / count) + delta + pages) % pages) * count;
+  master = selected = ((Math.floor(selected / count) + delta + pages) % pages) * count;
   renderGrid(true);
 }
 $("layout").onclick = cycleLayout;
@@ -337,3 +396,26 @@ fetch("/kiosk/api/essentials/cameras").then(response => {
 }).catch(error => status(error.message));
 setInterval(snapshots, 4000);
 setInterval(paint, 1000);
+let activityKey;
+async function activity() {
+  if (!cameras.length) return;
+  const at = timestamp() ?? now();
+  const key = cameras[selected] + ":" + Math.floor(at/300);
+  if (key === activityKey) return;
+  activityKey = key;
+  const panel = $("activity");
+  panel.replaceChildren();
+  try {
+    const response = await fetch("/kiosk/api/camera-activity/" + encodeURIComponent(cameras[selected]) + "?at=" + at);
+    if (!response.ok) throw Error("Activity unavailable");
+    const items = await response.json();
+    if (key !== activityKey) return;
+    for (const item of items) {
+      const button = document.createElement("button");
+      button.dataset.detection = String(item.detection);
+      button.textContent = (item.detection ? "Detection " : "Motion ") + new Date(item.at*1000).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"});
+      button.onclick = () => seek(item.at);
+      panel.append(button);
+    }
+  } catch { if (key === activityKey) panel.textContent = "Activity unavailable"; }
+}

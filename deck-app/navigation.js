@@ -61,7 +61,7 @@
     return keyboard ? keyboard.root.activeElement : document.activeElement;
   }
   function tvPanel() {
-    return tv ? document.querySelector("#family-rail:not([hidden])") : null;
+    return document.querySelector("#family-rail:not([hidden])");
   }
   function candidates() {
     return [...(keyboard ? keyboard.root : menu || tvPanel() || document).querySelectorAll(selector)]
@@ -356,6 +356,7 @@
     summary.textContent = "Changelog";
     changelog.append(summary);
     const releases = [
+      ["0.1.8", "Camera activity, history grids, shared sidebar, zoom, and playback speed."],
       ["0.1.7", "Faster Frigate review, tighter camera layouts, and dark startup."],
       ["0.1.6", "Dedicated camera history and weather and events in the TV sidebar."],
       ["0.1.5", "Put update checks on Home and near the top of the quick menu. Improved controller back and focus."],
@@ -385,11 +386,12 @@
   function back() {
     if (keyboard) { closeKeyboard(); return; }
     if (menu) { menu.close(); return; }
+    if (tvPanel() && !tv) { window.__familyHQDeckSidebar?.(); return; }
     if (launcher) window.__familyHQDeckLauncherBack?.();
     else if (kiosk) location.assign(location.origin + "/__family_hq_deck_back");
   }
   function action(name, strength = 1) {
-    if (window.__familyHQDeckCameras && !menu && !keyboard &&
+    if (window.__familyHQDeckCameras && !menu && !keyboard && !tvPanel() &&
         !window.dispatchEvent(new CustomEvent("family-hq-deck-camera-control", { cancelable: true, detail: { action: name, strength } }))) return;
     if (tv && !menu && !keyboard && (name === "panel" || (name === "back" && tvPanel()) ||
         (!tvPanel() && ["activate", "playpause", "mute", "left", "right", "up", "down", "scrubleft", "scrubright"].includes(name)))) {
@@ -399,7 +401,7 @@
       return;
     }
     if (name === "panel") {
-      toggleMenu();
+      if (!menu && !keyboard) window.__familyHQDeckSidebar?.();
       return;
     }
     if (["up","down","left","right"].includes(name)) move(name);
@@ -409,7 +411,11 @@
     else if (name === "menu") toggleMenu();
     else if (name === "previous") sequential(-1);
     else if (name === "next") sequential(1);
-    else if (name === "keyboard" && !menu) keyboard ? closeKeyboard() : openKeyboard(active());
+    else if (name === "keyboard" && !menu) {
+      if (keyboard) closeKeyboard();
+      else if (textInput(active())) openKeyboard(active());
+      else toggleMenu();
+    }
     else if (name === "playpause" && !keyboard && !menu) playPause();
   }
   window.__familyHQDeckInput = action;

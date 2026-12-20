@@ -7,6 +7,51 @@
   let expires = 0;
   let strip;
 
+  let previousFocus, priorPadding;
+  function toggleSidebar() {
+    if (!document.body || location.hostname === "tv.wayl.one") return;
+    let rail = document.querySelector("#family-rail");
+    if (!rail) {
+      rail = document.createElement("aside");
+      rail.id = "family-rail";
+      rail.hidden = true;
+      rail.setAttribute("aria-label", "Family HQ sidebar");
+      Object.assign(rail.style, {
+        position:"fixed", inset:"0 auto 0 0", width:"min(34vw, 300px)", overflow:"auto",
+        zIndex:"2147483644", background:"#1c2821", color:"#f1f1e4", padding:"16px",
+        boxSizing:"border-box", font:"16px system-ui"
+      });
+      const clock = document.createElement("time");
+      clock.className = "family-rail-clock";
+      const title = document.createElement("h2");
+      title.textContent = "Family HQ";
+      const alert = document.createElement("p");
+      alert.id = "family-rail-alerts";
+      alert.setAttribute("aria-live", "polite");
+      rail.append(title, clock, alert);
+      const close = document.createElement("button");
+      close.type = "button";
+      close.textContent = "Close sidebar";
+      close.onclick = toggleSidebar;
+      rail.append(close);
+      document.body.append(rail);
+    }
+    if (rail.hidden) {
+      previousFocus = document.activeElement;
+      priorPadding = document.body.style.paddingLeft;
+      document.body.style.paddingLeft = rail.style.width;
+      rail.hidden = false;
+      renderSchedule(snapshot.rail);
+      rail.querySelector("button").focus();
+    } else {
+      rail.hidden = true;
+      document.body.style.paddingLeft = priorPadding;
+      if (previousFocus?.isConnected) previousFocus.focus();
+    }
+    draw();
+  }
+  window.__familyHQDeckSidebar = toggleSidebar;
+
   function draw() {
     if (!document.body) return;
     const now = Date.now();
@@ -17,6 +62,14 @@
       messages.push(minutes > 0 ? `Leave in ${minutes} min` : "Leave now");
     }
     const rail = document.querySelector("#family-rail");
+    const clocks = rail && location.hostname !== "tv.wayl.one" ? rail.querySelector(".family-rail-clock") : null;
+    if (clocks) clocks.textContent = new Date(now).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"});
+    const headerAlerts = document.querySelector("#camera-alerts");
+    if (headerAlerts) {
+      const message = messages.join(" · ");
+      if (headerAlerts.textContent !== message) headerAlerts.textContent = message;
+      headerAlerts.hidden = !message;
+    }
     const railAlerts = document.querySelector("#family-rail-alerts");
     if (railAlerts) {
       const message = messages.join(" · ");
@@ -25,7 +78,7 @@
     }
     if (launcher) {
       strip = document.querySelector("#brief");
-    } else if (!strip && messages.length) {
+    } else if (!headerAlerts && !strip && messages.length) {
       strip = document.createElement("aside");
       strip.setAttribute("aria-live", "polite");
       Object.assign(strip.style, {
