@@ -20,6 +20,7 @@ pub enum Action {
     Back,
     Menu,
     Panel,
+    Pan,
     Keyboard,
     Mute,
     ScrubLeft,
@@ -44,6 +45,7 @@ impl Action {
             Menu => "menu",
             Keyboard => "keyboard",
             Panel => "panel",
+            Pan => "pan",
             Mute => "mute",
             ScrubLeft => "scrubleft",
             ScrubRight => "scrubright",
@@ -58,7 +60,13 @@ impl Action {
     fn repeats(self) -> bool {
         !matches!(
             self,
-            Self::Activate | Self::Back | Self::Menu | Self::Panel | Self::Mute | Self::Keyboard
+            Self::Activate
+                | Self::Back
+                | Self::Menu
+                | Self::Panel
+                | Self::Pan
+                | Self::Mute
+                | Self::Keyboard
         )
     }
 }
@@ -72,6 +80,7 @@ fn button(code: u16) -> Option<Action> {
         0x133 => Panel,
         0x13a => Keyboard,
         0x13b => Menu,
+        0x13e => Pan,
         0x138 => ScrubLeft,
         0x139 => ScrubRight,
         0x136 => Previous,

@@ -21,6 +21,7 @@ const BACK_PATH: &str = "/__family_hq_deck_back";
 const SWITCH_PATH: &str = "/__family_hq_deck_switch";
 const BRIEF_PATH: &str = "/__family_hq_deck_brief";
 const BRIEF: &str = include_str!("../../deck-app/brief.js");
+const EXIT_PATH: &str = "/__family_hq_deck_exit";
 const UPDATE_PATH: &str = "/__family_hq_deck_update";
 
 fn allowed_url(label: &str, url: &tauri::Url) -> bool {
@@ -154,6 +155,15 @@ fn shared_palette(name: &str) -> Option<([u8; 3], [&'static str; 7])> {
         )),
         _ => None,
     }
+}
+
+#[tauri::command]
+fn exit_deck(app: tauri::AppHandle, window: tauri::WebviewWindow) -> Result<(), String> {
+    if !is_launcher(&window) {
+        return Err("launcher only".into());
+    }
+    app.exit(0);
+    Ok(())
 }
 
 #[tauri::command]
@@ -325,6 +335,11 @@ fn show_mode(app: &tauri::AppHandle, mode: &str, palette: Option<String>) -> Res
             return false;
         }
         // These fixed paths are consumed locally and grant no remote IPC.
+        if allowed_url(label, url) && url.path() == EXIT_PATH {
+            let app = handle.clone();
+            let _ = handle.run_on_main_thread(move || app.exit(0));
+            return false;
+        }
         if allowed_url(label, url) && url.path() == UPDATE_PATH {
             let app = handle.clone();
             tauri::async_runtime::spawn(async move {
@@ -530,7 +545,8 @@ fn main() {
             open_mode,
             deck_version,
             check_update,
-            uninstall
+            uninstall,
+            exit_deck
         ])
         .run(tauri::generate_context!())
         .expect("error while running Family HQ Deck");

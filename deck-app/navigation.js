@@ -282,7 +282,7 @@
     const previous = document.activeElement;
     dialog.setAttribute("aria-labelledby", "family-deck-menu-title");
     Object.assign(dialog.style, {
-      background: "#182538", color: "#fff", border: "1px solid #64748b",
+      background: "#1c2821", color: "#f1f1e4", border: "1px solid #60745f",
       borderRadius: "16px", padding: "24px", width: "min(80vw, 420px)",
       maxHeight: "86vh", overflow: "auto", boxSizing: "border-box",
       font: "18px system-ui", boxShadow: "0 0 0 100vmax #0009"
@@ -307,13 +307,28 @@
       ...(!window.__familyHQDeckCameras ? [["Cameras", () => location.assign(location.origin + "/__family_hq_deck_cameras")]] : []),
       ["Start menu", () => location.assign(location.origin + "/__family_hq_deck_back")]
     ];
+    options.push(["◉ Alerts & events", () => {
+      dialog.close();
+      if (tv) window.dispatchEvent(new CustomEvent("family-hq-deck-tv-control", {detail:{action:"panel"}}));
+      else if (!tvPanel()) window.__familyHQDeckSidebar?.();
+    }]);
+    let confirmExit = false;
+    options.push(["⏻ Exit Family HQ Deck", event => {
+      if (!confirmExit) {
+        confirmExit = true;
+        event.currentTarget.textContent = "⏻ Confirm exit";
+        return;
+      }
+      if (launcher) window.__TAURI__.core.invoke("exit_deck").catch(() => {});
+      else location.assign(location.origin + "/__family_hq_deck_exit");
+    }]);
     for (const [label, choose] of options) {
       const button = document.createElement("button");
       button.type = "button";
       button.textContent = label;
       Object.assign(button.style, {
         display: "block", width: "100%", minHeight: "48px", marginTop: "12px",
-        background: "#334155", color: "#fff", border: "1px solid #64748b",
+        background: "#304136", color: "#f1f1e4", border: "1px solid #60745f",
         borderRadius: "8px", padding: "8px", font: "inherit"
       });
       button.addEventListener("click", choose);
@@ -322,7 +337,7 @@
     const update = document.createElement("button");
     update.type = "button";
     update.dataset.deckUpdate = "";
-    update.textContent = "Check for updates";
+    update.textContent = "↻ Check for updates";
     update.setAttribute("aria-busy", String(checkingUpdate));
     update.style.cssText = dialog.querySelector("button").style.cssText;
     const message = document.createElement("p");
@@ -356,6 +371,7 @@
     summary.textContent = "Changelog";
     changelog.append(summary);
     const releases = [
+      ["0.1.9", "Trackpad pan, camera cycling, and quick menu with alerts, events and exit."],
       ["0.1.8", "Camera activity, history grids, shared sidebar, zoom, and playback speed."],
       ["0.1.7", "Faster Frigate review, tighter camera layouts, and dark startup."],
       ["0.1.6", "Dedicated camera history and weather and events in the TV sidebar."],

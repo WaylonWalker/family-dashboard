@@ -24,14 +24,18 @@
       const clock = document.createElement("time");
       clock.className = "family-rail-clock";
       const title = document.createElement("h2");
-      title.textContent = "Family HQ";
+      title.textContent = "⌂ Family HQ";
+      title.style.margin = "0 0 .35em";
+      clock.style.fontSize = "1.5em";
+      clock.style.color = "#b4d28d";
       const alert = document.createElement("p");
       alert.id = "family-rail-alerts";
       alert.setAttribute("aria-live", "polite");
       rail.append(title, clock, alert);
       const close = document.createElement("button");
       close.type = "button";
-      close.textContent = "Close sidebar";
+      close.textContent = "‹ Close sidebar";
+      Object.assign(close.style,{width:"100%",padding:"10px",borderRadius:"8px",background:"#304136",color:"#f1f1e4",border:"1px solid #60745f"});
       close.onclick = toggleSidebar;
       rail.append(close);
       document.body.append(rail);
@@ -107,19 +111,20 @@
     if (!rail) return;
     if (rail.temp || rail.condition || rail.wear) {
       const weather = document.createElement("strong");
-      weather.textContent = [rail.temp, rail.condition].filter(Boolean).join(" · ");
+      weather.textContent = "☀ " + [rail.temp, rail.condition].filter(Boolean).join(" · ");
       const wear = document.createElement("p");
       wear.textContent = rail.wear ? "Wear: " + rail.wear : "";
       section.append(weather, wear);
     }
     const today = document.createElement("h3");
-    today.textContent = "Today";
+    today.textContent = "▦ Today";
     section.append(today);
     const list = document.createElement("ul");
     Object.assign(list.style, { paddingLeft: "1.2em", margin: "0" });
     for (const event of (Array.isArray(rail.events) ? rail.events : []).slice(0, 12)) {
       const item = document.createElement("li");
       item.textContent = [event.time, event.title].filter(Boolean).join(" · ");
+      Object.assign(item.style,{padding:".35em 0",borderBottom:"1px solid #60745f66"});
       list.append(item);
     }
     if (!list.children.length) {
