@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -116,4 +117,32 @@ func (a *app) deckCameraTelemetry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *app) deckCameraPreview(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	if !a.frame(r) {
+		http.Error(w, "Pair Family HQ to view recordings", http.StatusForbidden)
+		return
+	}
+	camera := r.PathValue("camera")
+	at, err := strconv.ParseInt(r.URL.Query().Get("at"), 10, 64)
+	now := a.now().Unix()
+	if err != nil || !deckCameraName.MatchString(camera) || at > now-10 || at < now-86400 {
+		http.Error(w, "Invalid camera or preview time", http.StatusBadRequest)
+		return
+	}
+	response, err := a.frigateRequest(r, fmt.Sprintf("/api/%s/recordings/%d/snapshot.jpg?height=240", camera, at))
+	if err != nil {
+		http.Error(w, "Preview unavailable", http.StatusBadGateway)
+		return
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK || !strings.HasPrefix(response.Header.Get("Content-Type"), "image/jpeg") {
+		http.Error(w, "No preview available", http.StatusNotFound)
+		return
+	}
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Type", "image/jpeg")
+	_, _ = io.Copy(w, io.LimitReader(response.Body, 1<<20))
 }

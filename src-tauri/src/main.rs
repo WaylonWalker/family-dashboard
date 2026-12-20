@@ -482,6 +482,14 @@ fn start_alert_feed(app: &tauri::AppHandle) -> tauri::Result<()> {
 
 fn main() {
     tauri::Builder::default()
+        .on_page_load(|view, load| {
+            if view.label() == "main" && load.event() == tauri::webview::PageLoadEvent::Finished {
+                if let Some(main) = view.get_webview_window("main") {
+                    let _ = main.show();
+                    let _ = main.set_focus();
+                }
+            }
+        })
         .manage(HomeBrief(Mutex::new(String::new())))
         .manage(DeckAlerts(Mutex::new((false, 0, serde_json::Value::Null))))
         .setup(|app| {

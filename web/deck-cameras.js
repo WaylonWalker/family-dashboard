@@ -4,6 +4,11 @@ const video = $("video"), grid = $("grid"), timeline = $("timeline");
 const cameras = [];
 let selected = 0, target = null, paused = false, socket, mediaURL, request, pending, generation = 0;
 let clipStart = null, clipEnd = null;
+const preview = $("preview");
+let scrubbing = false, previewAt = 0;
+const layouts = [["quad","Quad",4],["single","Single",1],["stack","Main + stack",4],["filmstrip","Main + filmstrip",4]];
+let layoutIndex = 0;
+try { layoutIndex = Math.max(0, layouts.findIndex(([key]) => key === localStorage.getItem("deck.cameraLayout"))); } catch {}
 const now = () => Math.floor(Date.now() / 1000);
 const base = () => "/kiosk/api/essentials/cameras/" + encodeURIComponent(cameras[selected]);
 const reported = new Map();
@@ -40,6 +45,7 @@ function stop() {
 function play() { if (!paused) video.play().catch(() => status("Press A to play")); }
 function live() {
   stop();
+  scrubbing = false; preview.hidden = true; preview.removeAttribute("src");
   target = null;
   status("Connecting to live camera…");
   video.poster = base() + "/snapshot?height=720&refresh=" + Date.now();
@@ -94,6 +100,7 @@ function live() {
 }
 async function recording(at) {
   stop();
+  scrubbing = false;
   target = at;
   const id = generation;
   const controller = request = new AbortController();
@@ -102,6 +109,7 @@ async function recording(at) {
   try {
     const response = await fetch("/kiosk/api/recording/" + encodeURIComponent(cameras[selected]) + "?at=" + at, {signal:controller.signal});
     if (!response.ok) {
+      preview.hidden = true;
       report(response.status === 404 ? "history_gap" : "history_failed");
       status(response.status === 404 ? "No recording at this time" : "Recording unavailable");
       return;
@@ -128,16 +136,24 @@ function select(index) {
   paint();
 }
 function seek(time) {
-  stop();
+  if (!scrubbing) { stop(); scrubbing = true; previewAt = 0; }
+  clearTimeout(pending);
   target = Math.max(now()-86400, Math.min(now()-10, Math.round(time)));
-  status("Reviewing selected time…");
+  const clock = performance.now();
+  if (!previewAt || clock - previewAt >= 180) {
+    previewAt = clock;
+    preview.src = "/kiosk/api/recording-preview/" + encodeURIComponent(cameras[selected]) + "?at=" + target;
+  }
+  status("Previewing selected time…");
   paint();
-  pending = setTimeout(() => recording(target), 320);
+  pending = setTimeout(() => recording(target), 500);
 }
+preview.addEventListener("load", () => { if (scrubbing) preview.hidden = false; });
+preview.addEventListener("error", () => { preview.hidden = true; });
 function back() {
-  stop(); target = null;
+  stop(); target = null; scrubbing = false; preview.hidden = true; preview.removeAttribute("src");
   $("player").hidden = true; grid.hidden = false;
-  grid.querySelectorAll("button")[selected]?.focus();
+  renderGrid(true);
   status(""); paint();
 }
 function toggle() {
@@ -153,13 +169,23 @@ $("next").onclick = () => select(selected+1);
 $("pause").onclick = toggle;
 $("live").onclick = () => { paused = false; live(); paint(); };
 $("back").onclick = back;
-timeline.onchange = () => seek(Number(timeline.value));
-video.addEventListener("loadeddata", () => { status(""); report(target === null ? "live_started" : "history_started"); });
+timeline.oninput = () => seek(Number(timeline.value));
+video.addEventListener("loadeddata", () => { preview.hidden = true; preview.removeAttribute("src"); status(""); report(target === null ? "live_started" : "history_started"); });
 video.addEventListener("error", () => { if (video.getAttribute("src")) { report("video_decode_failed"); status("Video unavailable for this camera and time."); } });
 video.addEventListener("ended", () => { if (clipEnd > clipStart && clipEnd < now()-10) recording(clipEnd); });
 window.addEventListener("family-hq-deck-camera-control", event => {
-  if ($("player").hidden) return;
   const { action, strength } = event.detail;
+  if (action === "mute") {
+    cycleLayout();
+    event.preventDefault(); return;
+  }
+  if ($("player").hidden) {
+    if (action === "previous" || action === "next") {
+      pageBy(action === "previous" ? -1 : 1);
+      event.preventDefault();
+    }
+    return;
+  }
   if (action === "back") back();
   else if ((action === "left" || action === "right") && document.activeElement !== timeline) select(selected + (action === "left" ? -1 : 1));
   else if (action === "activate" && !document.activeElement.closest("#transport")) toggle();
@@ -173,23 +199,51 @@ function snapshots() {
     img.src = img.dataset.base + "?height=360&refresh=" + Date.now();
   });
 }
+function renderGrid(focus = false) {
+  const [key, label, count] = layouts[layoutIndex];
+  const start = Math.floor(selected / count) * count;
+  const visible = cameras.slice(start, start + count);
+  grid.dataset.layout = key;
+  grid.dataset.count = visible.length;
+  grid.toggleAttribute("data-many", visible.length > 1);
+  $("layout").textContent = label + (cameras.length > count
+    ? " · " + (Math.floor(start/count)+1) + "/" + Math.ceil(cameras.length/count) : "");
+  grid.replaceChildren();
+  visible.forEach((camera, slot) => {
+    const index = start + slot;
+    const button = document.createElement("button"), image = document.createElement("img");
+    const caption = document.createElement("span");
+    caption.textContent = camera;
+    image.alt = "";
+    image.dataset.base = "/kiosk/api/essentials/cameras/" + encodeURIComponent(camera) + "/snapshot";
+    button.append(image, caption);
+    button.onfocus = () => { selected = index; };
+    button.onclick = () => { select(index); $("live").focus(); };
+    grid.append(button);
+  });
+  snapshots();
+  if (focus) grid.children[selected - start]?.focus();
+}
+function cycleLayout() {
+  layoutIndex = (layoutIndex + 1) % layouts.length;
+  try { localStorage.setItem("deck.cameraLayout", layouts[layoutIndex][0]); } catch {}
+  if (!$("player").hidden) back();
+  else renderGrid(true);
+}
+function pageBy(delta) {
+  if (!cameras.length) return;
+  const count = layouts[layoutIndex][2], pages = Math.ceil(cameras.length / count);
+  selected = ((Math.floor(selected / count) + delta + pages) % pages) * count;
+  renderGrid(true);
+}
+$("layout").onclick = cycleLayout;
 fetch("/kiosk/api/essentials/cameras").then(response => {
   if (!response.ok) throw Error("Cameras unavailable");
   return response.json();
 }).then(result => {
   cameras.push(...result.cameras);
-  cameras.forEach((camera, index) => {
-    const button = document.createElement("button"), image = document.createElement("img");
-    const label = document.createElement("span");
-    label.textContent = camera;
-    image.alt = "";
-    image.dataset.base = "/kiosk/api/essentials/cameras/" + encodeURIComponent(camera) + "/snapshot";
-    button.append(image, label);
-    button.onclick = () => { select(index); video.focus(); };
-    grid.append(button);
-  });
   if (!cameras.length) status("No cameras configured.");
-  snapshots();
+  renderGrid(true);
 }).catch(error => status(error.message));
 setInterval(snapshots, 4000);
 setInterval(paint, 1000);

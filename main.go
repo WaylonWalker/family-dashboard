@@ -2071,6 +2071,7 @@ func (a *app) routes() http.Handler {
 		serveDeckCameraAsset(w, "deck-cameras.css", "text/css; charset=utf-8")
 	})
 	mux.HandleFunc("GET /kiosk/api/recording/{camera}", a.deckCameraRecording)
+	mux.HandleFunc("GET /kiosk/api/recording-preview/{camera}", a.deckCameraPreview)
 	mux.HandleFunc("GET /kiosk/api/essentials/sensors", a.requireDashboardReader(a.essentialsSensors))
 	mux.HandleFunc("GET /kiosk/api/essentials/cameras", a.requireDashboardReader(a.essentialsCameras))
 	mux.HandleFunc("GET /kiosk/api/essentials/cameras/{camera}/snapshot", a.requireDashboardReader(a.essentialsCameraSnapshot))

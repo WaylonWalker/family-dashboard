@@ -12,6 +12,8 @@
       {
         "title": "Family HQ Deck",
         "fullscreen": true,
+        "visible": false,
+        "backgroundColor": "#2d353b",
         "width": 900,
         "height": 620
       }

@@ -14,3 +14,17 @@ button:focus-visible,input:focus-visible{outline:3px solid #b4d28d}
 #timeline{flex:1;min-width:60px}
 [hidden]{display:none!important}
 footer{font-size:13px;color:#c3cabd}
+main{padding:6px 8px;gap:5px}
+#grid{gap:3px;padding:2px;grid-template-rows:repeat(2,minmax(0,1fr));grid-auto-rows:minmax(0,1fr);overflow:hidden}
+#grid[data-count="1"],#grid[data-layout="single"]{grid-template-columns:1fr;grid-template-rows:1fr}
+#grid[data-count="2"]{grid-template-rows:1fr}
+#grid button{position:relative;display:block;padding:0;border-radius:4px;border:0;min-width:0}
+#grid img{display:block;object-fit:cover}
+#grid button span{position:absolute;left:5px;bottom:5px;padding:2px 6px;background:#101715df;border-radius:4px;font-weight:650}
+#grid button:focus-visible{outline-offset:-3px;z-index:1}
+#grid[data-layout="stack"][data-many]{grid-template-columns:2.3fr 1fr;grid-template-rows:repeat(3,minmax(0,1fr))}
+#grid[data-layout="stack"][data-many] button:first-child{grid-row:1/-1}
+#grid[data-layout="filmstrip"][data-many]{grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:3fr 1fr}
+#grid[data-layout="filmstrip"][data-many] button:first-child{grid-column:1/-1}
+#viewport{position:relative;min-height:0}
+#preview{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#050706}
