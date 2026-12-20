@@ -344,3 +344,68 @@ func (a *app) deckCameraActivity(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	_ = json.NewEncoder(w).Encode(output)
 }
+
+var deckFrameTimestamp = regexp.MustCompile(`^[0-9]{10}(\.[0-9]{1,9})?$`)
+
+func (a *app) deckPreviewFrameIndex(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	if !a.frame(r) {
+		http.Error(w, "Pair Family HQ to view previews", http.StatusForbidden)
+		return
+	}
+	camera := r.PathValue("camera")
+	at, err := strconv.ParseInt(r.URL.Query().Get("at"), 10, 64)
+	now := a.now().Unix()
+	if err != nil || !deckCameraName.MatchString(camera) || at < now-7200 || at > now {
+		http.Error(w, "Invalid camera or preview time", http.StatusBadRequest)
+		return
+	}
+	hour := at / 3600 * 3600
+	response, err := a.frigateRequest(r, fmt.Sprintf("/api/preview/%s/start/%d/end/%d/frames", camera, hour-30, hour+3630))
+	if err != nil {
+		http.Error(w, "Preview frames unavailable", http.StatusBadGateway)
+		return
+	}
+	defer response.Body.Close()
+	var files []string
+	if response.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&files) != nil {
+		http.Error(w, "Preview frames unavailable", http.StatusBadGateway)
+		return
+	}
+	frames := make([]string, 0, len(files))
+	for _, file := range files {
+		name, hasPrefix := strings.CutPrefix(file, "preview_"+camera+"-")
+		frame, hasSuffix := strings.CutSuffix(name, ".webp")
+		if hasPrefix && hasSuffix && deckFrameTimestamp.MatchString(frame) {
+			frames = append(frames, frame)
+		}
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(frames)
+}
+
+func (a *app) deckPreviewFrame(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	if !a.frame(r) {
+		http.Error(w, "Pair Family HQ to view previews", http.StatusForbidden)
+		return
+	}
+	camera, frame := r.PathValue("camera"), r.PathValue("frame")
+	if !deckCameraName.MatchString(camera) || !deckFrameTimestamp.MatchString(frame) {
+		http.Error(w, "Invalid preview path", http.StatusBadRequest)
+		return
+	}
+	response, err := a.frigateRequest(r, "/api/preview/preview_"+camera+"-"+frame+".webp/thumbnail.webp")
+	if err != nil {
+		http.Error(w, "Preview unavailable", http.StatusBadGateway)
+		return
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK || response.Header.Get("Content-Type") != "image/webp" {
+		http.Error(w, "No preview available", http.StatusNotFound)
+		return
+	}
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Type", "image/webp")
+	_, _ = io.Copy(w, io.LimitReader(response.Body, 1<<20))
+}

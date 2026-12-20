@@ -170,7 +170,7 @@ function hidePreview() {
   preview.removeAttribute("src");
   prepared.hidden = true;
 }
-function requestPreview(at) {
+async function requestPreview(at) {
   const id = ++previewSerial;
   const camera = encodeURIComponent(cameras[selected]);
   const key = camera + ":" + Math.floor(at / 3600);
@@ -184,20 +184,42 @@ function requestPreview(at) {
     if (previewIndexes.size >= 12) previewIndexes.delete(previewIndexes.keys().next().value);
     previewIndexes.set(key, entry);
   }
-  entry.index.then(items => {
-    if (!scrubbing || id !== previewSerial) return;
-    const item = items.find(x => x.start <= at && at < x.end);
-    if (!item) {
-      prepared.hidden = true;
-      preview.src = "/kiosk/api/recording-preview/" + camera + "?at=" + at;
-      return;
+  const items = await entry.index;
+  if (!scrubbing || id !== previewSerial) return;
+  const item = items.find(x => x.start <= at && at < x.end);
+  if (!item) {
+    prepared.hidden = true;
+    preparedTarget = undefined;
+    if (at >= Date.now() / 1000 - 7200) {
+      if (!entry.frames || entry.framesUntil < Date.now()) {
+        entry.framesUntil = Date.now() + 15000;
+        entry.frames = fetch("/kiosk/api/camera-preview-frames/" + camera + "?at=" + at)
+          .then(r => r.ok ? r.json() : []).catch(() => []);
+      }
+      const frames = await entry.frames;
+      if (!scrubbing || id !== previewSerial) return;
+      let closest, distance = 15;
+      for (const frame of frames) {
+        const delta = Math.abs(Number(frame) - at);
+        if (delta < distance) {
+          closest = frame;
+          distance = delta;
+        }
+      }
+      if (closest) {
+        const src = "/kiosk/api/camera-preview-frame/" + camera + "/" + closest;
+        if (preview.getAttribute("src") !== src) preview.src = src;
+        return;
+      }
     }
-    preparedTarget = Math.max(0, at-item.start);
-    if (prepared.getAttribute("src") !== item.url) {
-      prepared.hidden = true;
-      prepared.src = item.url;
-    } else if (prepared.readyState >= 1) seekPrepared();
-  });
+    preview.src = "/kiosk/api/recording-preview/" + camera + "?at=" + at;
+    return;
+  }
+  preparedTarget = Math.max(0, at-item.start);
+  if (prepared.getAttribute("src") !== item.url) {
+    prepared.hidden = true;
+    prepared.src = item.url;
+  } else if (prepared.readyState >= 1) seekPrepared();
 }
 function seekPrepared() {
   if (!scrubbing || !Number.isFinite(preparedTarget)) return;
@@ -212,7 +234,7 @@ function seekPrepared() {
 prepared.addEventListener("loadedmetadata", seekPrepared);
 prepared.addEventListener("loadeddata", seekPrepared);
 prepared.addEventListener("seeked", () => {
-  if (scrubbing) { prepared.hidden = false; preview.hidden = true; }
+  seekPrepared();
 });
 prepared.addEventListener("error", () => {
   prepared.hidden = true;
@@ -310,7 +332,12 @@ function seek(time) {
   pending = setTimeout(() => recording(target, false, true), 500);
 }
 preview.addEventListener("load", () => { if (scrubbing) preview.hidden = false; });
-preview.addEventListener("error", () => { preview.hidden = true; });
+preview.addEventListener("error", () => {
+  preview.hidden = true;
+  if (scrubbing && preview.getAttribute("src")?.startsWith("/kiosk/api/camera-preview-frame/")) {
+    preview.src = "/kiosk/api/recording-preview/" + encodeURIComponent(cameras[selected]) + "?at=" + target;
+  }
+});
 function back() {
   if (panMode) setPanMode(false);
   const at = timestamp();

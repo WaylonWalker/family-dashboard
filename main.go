@@ -2073,6 +2073,8 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("GET /kiosk/api/recording/{camera}", a.deckCameraRecording)
 	mux.HandleFunc("GET /kiosk/api/recording-preview/{camera}", a.deckCameraPreview)
 	mux.HandleFunc("GET /kiosk/api/camera-preview-index/{camera}", a.deckPreparedPreviewIndex)
+	mux.HandleFunc("GET /kiosk/api/camera-preview-frames/{camera}", a.deckPreviewFrameIndex)
+	mux.HandleFunc("GET /kiosk/api/camera-preview-frame/{camera}/{frame}", a.deckPreviewFrame)
 	mux.HandleFunc("GET /kiosk/api/camera-activity/{camera}", a.deckCameraActivity)
 	mux.HandleFunc("GET /kiosk/api/camera-prepared-preview/{camera}/{asset}", a.deckPreparedPreview)
 	mux.HandleFunc("GET /kiosk/api/camera-vod/{camera}/{start}/{end}/{asset}", a.deckCameraVOD)
