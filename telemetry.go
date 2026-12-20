@@ -82,11 +82,12 @@ func setupTelemetry(ctx context.Context) (*telemetry, error) {
 
 func instrumentHTTP(mux *http.ServeMux) http.Handler {
 	routeAware := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		handler, route := mux.Handler(r)
+		_, route := mux.Handler(r)
 		if route != "" {
-			handler = otelhttp.WithRouteTag(route, handler)
+			otelhttp.WithRouteTag(route, mux).ServeHTTP(w, r)
+			return
 		}
-		handler.ServeHTTP(w, r)
+		mux.ServeHTTP(w, r)
 	})
 	return otelhttp.NewHandler(routeAware, "http.server",
 		otelhttp.WithFilter(func(r *http.Request) bool {
