@@ -4,12 +4,13 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Cameras</title>
 <link rel="stylesheet" href="/kiosk/deck-cameras.css">
+<script defer src="/kiosk/deck-hls-1.7.5.js"></script>
 <script defer src="/kiosk/deck-cameras.js"></script>
 <main>
 <header><h1>Cameras</h1><strong id="position">Live grid</strong><button id="layout">Layout: Quad</button></header>
 <section id="grid" aria-label="Camera grid"></section>
 <section id="player" hidden aria-label="Selected camera">
-  <div id="viewport"><video id="video" playsinline muted></video><img id="preview" alt="Recording preview" hidden></div>
+  <div id="viewport"><video id="video" playsinline muted></video><video id="prepared-preview" preload="metadata" muted playsinline hidden></video><img id="preview" alt="Recording preview" hidden></div>
   <div id="transport"><button id="previous">Previous camera</button><button id="pause">Pause</button><input id="timeline" type="range" step="5" aria-label="Recording time"><button id="live">Go live</button><button id="next">Next camera</button><button id="back">Grid</button></div>
 </section>
 <footer><span id="status" role="status"></span><span>← / → Camera · A Play / pause · LT / RT Review · Y Layout · LB / RB Page · B Back</span></footer>

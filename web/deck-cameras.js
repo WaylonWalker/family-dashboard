@@ -4,7 +4,9 @@ const video = $("video"), grid = $("grid"), timeline = $("timeline");
 const cameras = [];
 let selected = 0, target = null, paused = false, socket, mediaURL, request, pending, generation = 0;
 let clipStart = null, clipEnd = null;
-const preview = $("preview");
+const preview = $("preview"), prepared = $("prepared-preview");
+let hls = null, preparedTarget, previewSerial = 0;
+const previewIndexes = new Map();
 let scrubbing = false, previewAt = 0;
 const layouts = [["quad","Quad",4],["single","Single",1],["stack","Main + stack",4],["filmstrip","Main + filmstrip",4]];
 let layoutIndex = 0;
@@ -22,7 +24,7 @@ function report(event) {
   }).catch(() => {});
 }
 function status(text) { $("status").textContent = text; }
-function timestamp() { return clipStart === null ? target : clipStart + Math.floor(video.currentTime); }
+function timestamp() { return scrubbing || clipStart === null ? target : clipStart + Math.floor(video.currentTime); }
 function paint() {
   const time = timestamp(), behind = time === null ? 0 : Math.max(1, now() - time);
   $("position").textContent = $("player").hidden ? "Live grid" : cameras[selected] + (time === null
@@ -35,6 +37,7 @@ function stop() {
   generation++;
   clearTimeout(pending);
   request?.abort(); request = null;
+  if (hls) { hls.destroy(); hls = null; }
   if (socket) { socket.onclose = null; socket.close(); socket = null; }
   video.pause();
   video.removeAttribute("src");
@@ -45,7 +48,7 @@ function stop() {
 function play() { if (!paused) video.play().catch(() => status("Press A to play")); }
 function live() {
   stop();
-  scrubbing = false; preview.hidden = true; preview.removeAttribute("src");
+  scrubbing = false; hidePreview();
   target = null;
   status("Connecting to live camera…");
   video.poster = base() + "/snapshot?height=720&refresh=" + Date.now();
@@ -98,20 +101,102 @@ function live() {
   };
   ws.onclose = () => { if (ws === socket) { report("live_disconnected"); status("Live stream disconnected. Select Go live to reconnect."); } };
 }
-async function recording(at) {
-  stop();
+function hidePreview() {
+  previewSerial++;
+  preview.hidden = true;
+  preview.removeAttribute("src");
+  prepared.hidden = true;
+}
+function requestPreview(at) {
+  const id = ++previewSerial;
+  const camera = encodeURIComponent(cameras[selected]);
+  const key = camera + ":" + Math.floor(at / 3600);
+  let entry = previewIndexes.get(key);
+  if (!entry || entry.until < Date.now()) {
+    entry = {
+      until: Date.now() + 60000,
+      index: fetch("/kiosk/api/camera-preview-index/" + camera + "?at=" + at)
+        .then(r => r.ok ? r.json() : []).catch(() => [])
+    };
+    if (previewIndexes.size >= 12) previewIndexes.delete(previewIndexes.keys().next().value);
+    previewIndexes.set(key, entry);
+  }
+  entry.index.then(items => {
+    if (!scrubbing || id !== previewSerial) return;
+    const item = items.find(x => x.start <= at && at < x.end);
+    if (!item) {
+      prepared.hidden = true;
+      preview.src = "/kiosk/api/recording-preview/" + camera + "?at=" + at;
+      return;
+    }
+    preparedTarget = Math.max(0, at-item.start);
+    if (prepared.getAttribute("src") !== item.url) {
+      prepared.hidden = true;
+      prepared.src = item.url;
+    } else if (prepared.readyState >= 1) seekPrepared();
+  });
+}
+function seekPrepared() {
+  if (!scrubbing || !Number.isFinite(preparedTarget)) return;
+  const time = Math.min(preparedTarget, Math.max(0, prepared.duration - .05));
+  if (Number.isFinite(time) && Math.abs(prepared.currentTime - time) > .05) {
+    prepared.currentTime = time;
+  } else if (prepared.readyState >= 2) {
+    prepared.hidden = false;
+    preview.hidden = true;
+  }
+}
+prepared.addEventListener("loadedmetadata", seekPrepared);
+prepared.addEventListener("loadeddata", seekPrepared);
+prepared.addEventListener("seeked", () => {
+  if (scrubbing) { prepared.hidden = false; preview.hidden = true; }
+});
+prepared.addEventListener("error", () => {
+  prepared.hidden = true;
+  if (scrubbing) preview.src = "/kiosk/api/recording-preview/" + encodeURIComponent(cameras[selected]) + "?at=" + target;
+});
+
+async function recording(at, forceMP4 = false, reuse = false) {
   scrubbing = false;
+  if (reuse && hls && clipStart !== null && at >= clipStart && at < clipEnd-1) {
+    target = at;
+    video.currentTime = at-clipStart;
+    hidePreview();
+    status(""); play(); paint();
+    return;
+  }
+  stop();
   target = at;
   const id = generation;
   const controller = request = new AbortController();
   status("Loading recording…");
   paint();
   try {
-    const response = await fetch("/kiosk/api/recording/" + encodeURIComponent(cameras[selected]) + "?at=" + at, {signal:controller.signal});
+    const useHls = !forceMP4 && window.Hls?.isSupported();
+    const response = await fetch("/kiosk/api/recording/" + encodeURIComponent(cameras[selected]) + "?at=" + at +
+      (useHls ? "&format=hls" : ""), {signal:controller.signal});
     if (!response.ok) {
-      preview.hidden = true;
+      hidePreview();
       report(response.status === 404 ? "history_gap" : "history_failed");
       status(response.status === 404 ? "No recording at this time" : "Recording unavailable");
+      return;
+    }
+    if (useHls) {
+      const manifest = await response.json();
+      if (id !== generation) return;
+      clipStart = manifest.start;
+      clipEnd = manifest.end;
+      video.poster = "";
+      const player = hls = new Hls({enableWorker:false, backBufferLength:60, maxBufferLength:30});
+      player.on(Hls.Events.ERROR, (_, error) => {
+        if (id === generation && error.fatal) {
+          report("history_hls_fallback");
+          recording(at, true);
+        }
+      });
+      player.on(Hls.Events.MANIFEST_PARSED, () => { if (id === generation) play(); });
+      player.loadSource(manifest.url);
+      player.attachMedia(video);
       return;
     }
     const blob = await response.blob();
@@ -136,22 +221,27 @@ function select(index) {
   paint();
 }
 function seek(time) {
-  if (!scrubbing) { stop(); scrubbing = true; previewAt = 0; }
+  if (!scrubbing) {
+    video.pause();
+    if (socket || clipStart === null) stop();
+    scrubbing = true;
+    previewAt = 0;
+  }
   clearTimeout(pending);
   target = Math.max(now()-86400, Math.min(now()-10, Math.round(time)));
   const clock = performance.now();
   if (!previewAt || clock - previewAt >= 180) {
     previewAt = clock;
-    preview.src = "/kiosk/api/recording-preview/" + encodeURIComponent(cameras[selected]) + "?at=" + target;
+    requestPreview(target);
   }
   status("Previewing selected time…");
   paint();
-  pending = setTimeout(() => recording(target), 500);
+  pending = setTimeout(() => recording(target, false, true), 500);
 }
 preview.addEventListener("load", () => { if (scrubbing) preview.hidden = false; });
 preview.addEventListener("error", () => { preview.hidden = true; });
 function back() {
-  stop(); target = null; scrubbing = false; preview.hidden = true; preview.removeAttribute("src");
+  stop(); target = null; scrubbing = false; hidePreview();
   $("player").hidden = true; grid.hidden = false;
   renderGrid(true);
   status(""); paint();
@@ -170,7 +260,7 @@ $("pause").onclick = toggle;
 $("live").onclick = () => { paused = false; live(); paint(); };
 $("back").onclick = back;
 timeline.oninput = () => seek(Number(timeline.value));
-video.addEventListener("loadeddata", () => { preview.hidden = true; preview.removeAttribute("src"); status(""); report(target === null ? "live_started" : "history_started"); });
+video.addEventListener("loadeddata", () => { if (!scrubbing) hidePreview(); status(""); report(target === null ? "live_started" : "history_started"); });
 video.addEventListener("error", () => { if (video.getAttribute("src")) { report("video_decode_failed"); status("Video unavailable for this camera and time."); } });
 video.addEventListener("ended", () => { if (clipEnd > clipStart && clipEnd < now()-10) recording(clipEnd); });
 window.addEventListener("family-hq-deck-camera-control", event => {

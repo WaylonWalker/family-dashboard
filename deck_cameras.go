@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"sort"
 	"strconv"
@@ -29,7 +30,12 @@ func (a *app) deckCameraRecording(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid camera or recording time", http.StatusBadRequest)
 		return
 	}
-	limit := min(start+30, now-2)
+	hls := r.URL.Query().Get("format") == "hls"
+	duration := int64(30)
+	if hls {
+		duration = 120
+	}
+	limit := min(start+duration, now-2)
 	segments, err := a.frigateRequest(r, fmt.Sprintf("/api/%s/recordings?after=%d&before=%d", camera, start-60, limit))
 	if err != nil {
 		http.Error(w, "Recording index unavailable", http.StatusBadGateway)
@@ -58,6 +64,14 @@ func (a *app) deckCameraRecording(w http.ResponseWriter, r *http.Request) {
 	end := min(int64(edge), limit)
 	if end <= start {
 		http.Error(w, "No recording available for this time", http.StatusNotFound)
+		return
+	}
+	if hls {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"start": start, "end": end,
+			"url": fmt.Sprintf("/kiosk/api/camera-vod/%s/%d/%d/master.m3u8", camera, start, end),
+		})
 		return
 	}
 	endpoint := fmt.Sprintf("/api/%s/start/%d/end/%d/clip.mp4", url.PathEscape(camera), start, end)
@@ -110,7 +124,7 @@ func (a *app) deckCameraTelemetry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch input.Event {
-	case "history_gap", "history_failed", "history_started", "video_decode_failed", "live_disconnected", "live_started":
+	case "history_gap", "history_failed", "history_hls_fallback", "history_started", "video_decode_failed", "live_disconnected", "live_started":
 		log.Printf("deck_camera status=%s", input.Event)
 	default:
 		http.Error(w, "Invalid camera event", http.StatusBadRequest)
@@ -145,4 +159,134 @@ func (a *app) deckCameraPreview(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Type", "image/jpeg")
 	_, _ = io.Copy(w, io.LimitReader(response.Body, 1<<20))
+}
+
+var deckHLSAsset = regexp.MustCompile(`^(master\.m3u8|(index|iframe)-[a-z0-9-]+\.m3u8|init-[a-z0-9-]+\.mp4|seg-[0-9]+-[a-z0-9-]+\.(m4s|ts|mp4))$`)
+var deckPreviewAsset = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?-[0-9]+(\.[0-9]+)?\.mp4$`)
+
+func (a *app) deckCameraVOD(w http.ResponseWriter, r *http.Request) {
+	camera, asset := r.PathValue("camera"), r.PathValue("asset")
+	start, e1 := strconv.ParseInt(r.PathValue("start"), 10, 64)
+	end, e2 := strconv.ParseInt(r.PathValue("end"), 10, 64)
+	now := a.now().Unix()
+	if !a.frame(r) {
+		http.Error(w, "Pair Family HQ to view recordings", http.StatusForbidden)
+		return
+	}
+	if e1 != nil || e2 != nil || start < now-86400 || end > now || end <= start || end-start > 120 ||
+		!deckCameraName.MatchString(camera) || !deckHLSAsset.MatchString(asset) {
+		http.Error(w, "Invalid recording path", http.StatusBadRequest)
+		return
+	}
+	a.deckCameraMedia(w, r, fmt.Sprintf("/vod/%s/start/%d/end/%d/%s", camera, start, end, asset), strings.HasSuffix(asset, ".m3u8"))
+}
+
+func (a *app) deckPreparedPreview(w http.ResponseWriter, r *http.Request) {
+	camera, asset := r.PathValue("camera"), r.PathValue("asset")
+	if !a.frame(r) {
+		http.Error(w, "Pair Family HQ to view previews", http.StatusForbidden)
+		return
+	}
+	if !deckCameraName.MatchString(camera) || !deckPreviewAsset.MatchString(asset) {
+		http.Error(w, "Invalid preview path", http.StatusBadRequest)
+		return
+	}
+	a.deckCameraMedia(w, r, "/clips/previews/"+camera+"/"+asset, false)
+}
+
+func (a *app) deckPreparedPreviewIndex(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	if !a.frame(r) {
+		http.Error(w, "Pair Family HQ to view previews", http.StatusForbidden)
+		return
+	}
+	camera := r.PathValue("camera")
+	at, err := strconv.ParseInt(r.URL.Query().Get("at"), 10, 64)
+	now := a.now().Unix()
+	if err != nil || !deckCameraName.MatchString(camera) || at < now-86400 || at > now {
+		http.Error(w, "Invalid preview time", http.StatusBadRequest)
+		return
+	}
+	hour := at / 3600 * 3600
+	response, err := a.frigateRequest(r, fmt.Sprintf("/api/preview/%s/start/%d/end/%d", camera, hour-30, hour+3630))
+	if err != nil {
+		http.Error(w, "Preview index unavailable", http.StatusBadGateway)
+		return
+	}
+	defer response.Body.Close()
+	var previews []struct {
+		Camera string  `json:"camera"`
+		Source string  `json:"src"`
+		Start  float64 `json:"start"`
+		End    float64 `json:"end"`
+	}
+	if response.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&previews) != nil {
+		http.Error(w, "Preview index unavailable", http.StatusBadGateway)
+		return
+	}
+	type preview struct {
+		URL   string  `json:"url"`
+		Start float64 `json:"start"`
+		End   float64 `json:"end"`
+	}
+	result := make([]preview, 0, len(previews))
+	for _, item := range previews {
+		asset, ok := strings.CutPrefix(item.Source, "/clips/previews/"+camera+"/")
+		if item.Camera == camera && ok && deckPreviewAsset.MatchString(asset) && item.End > item.Start {
+			result = append(result, preview{"/kiosk/api/camera-prepared-preview/" + camera + "/" + asset, item.Start, item.End})
+		}
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(result)
+}
+
+func (a *app) deckCameraMedia(w http.ResponseWriter, r *http.Request, path string, playlist bool) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	base := strings.TrimRight(strings.TrimSpace(os.Getenv("FRIGATE_BASE_URL")), "/")
+	if base == "" {
+		http.Error(w, "Frigate not configured", http.StatusServiceUnavailable)
+		return
+	}
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, base+path, nil)
+	if err != nil {
+		http.Error(w, "Media unavailable", http.StatusBadGateway)
+		return
+	}
+	if value := r.Header.Get("Range"); value != "" && !playlist {
+		req.Header.Set("Range", value)
+	}
+	client := &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
+	response, err := client.Do(req)
+	if err != nil {
+		http.Error(w, "Media unavailable", http.StatusBadGateway)
+		return
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusPartialContent {
+		code := http.StatusBadGateway
+		if response.StatusCode == 404 || response.StatusCode == 400 {
+			code = http.StatusNotFound
+		}
+		if response.StatusCode == 416 {
+			code = http.StatusRequestedRangeNotSatisfiable
+		}
+		http.Error(w, "Media unavailable", code)
+		return
+	}
+	for _, name := range []string{"Content-Range", "Accept-Ranges", "Content-Length"} {
+		if value := response.Header.Get(name); value != "" {
+			w.Header().Set(name, value)
+		}
+	}
+	mediaType := "video/mp4"
+	if playlist {
+		mediaType = "application/vnd.apple.mpegurl"
+	}
+	if strings.HasSuffix(path, ".ts") {
+		mediaType = "video/mp2t"
+	}
+	w.Header().Set("Content-Type", mediaType)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(response.StatusCode)
+	_, _ = io.Copy(w, response.Body)
 }
