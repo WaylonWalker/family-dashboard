@@ -40,3 +40,5 @@ main{grid-template-rows:auto minmax(0,1fr) auto auto auto}
 #activity{display:flex;overflow-x:auto;gap:4px;min-height:0}
 #activity button{white-space:nowrap;font-size:12px;padding:2px 6px}
 #activity button[data-detection=true]{border-color:#ffbd74}
+
+#viewport{touch-action:none}

@@ -19,6 +19,20 @@ function zoomBy(delta) {
 }
 $("zoom-in").onclick = () => zoomBy(.25);
 $("zoom-out").onclick = () => zoomBy(-.25);
+let drag;
+const view = $("viewport");
+view.addEventListener("pointerdown", event => {
+  if (zoom === 1 || event.button !== 0) return;
+  drag = {id:event.pointerId, x:event.clientX, y:event.clientY, panX, panY};
+  view.setPointerCapture(event.pointerId);
+});
+view.addEventListener("pointermove", event => {
+  if (drag?.id !== event.pointerId) return;
+  panX = Math.max(-view.clientWidth/2, Math.min(view.clientWidth/2, drag.panX + event.clientX-drag.x));
+  panY = Math.max(-view.clientHeight/2, Math.min(view.clientHeight/2, drag.panY + event.clientY-drag.y));
+  framing();
+});
+view.addEventListener("lostpointercapture", () => { drag = null; });
 speed.onchange = () => { video.playbackRate = target === null ? 1 : Number(speed.value); };
 
 const preview = $("preview"), prepared = $("prepared-preview");
@@ -327,7 +341,7 @@ window.addEventListener("family-hq-deck-camera-control", event => {
     return;
   }
   if (action === "back") back();
-  else if ((action === "left" || action === "right") && document.activeElement !== timeline) select(selected + (action === "left" ? -1 : 1));
+  else if ((action === "left" || action === "right") && !document.activeElement.closest("#transport,header,#activity")) select(selected + (action === "left" ? -1 : 1));
   else if (action === "activate" && !document.activeElement.closest("#transport")) toggle();
   else return;
   event.preventDefault();
@@ -365,7 +379,7 @@ function renderGrid(focus = false) {
       if ((key === "stack" || key === "filmstrip") && master !== index) {
         master = selected = index;
         renderGrid(true);
-      } else { select(index); $("live").focus(); }
+      } else { select(index); video.focus(); }
     };
     grid.append(button);
   });
