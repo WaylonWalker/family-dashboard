@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -93,4 +94,26 @@ func serveDeckCameraAsset(w http.ResponseWriter, name, mediaType string) {
 	}
 	w.Header().Set("Content-Type", mediaType)
 	_, _ = w.Write(data)
+}
+
+func (a *app) deckCameraTelemetry(w http.ResponseWriter, r *http.Request) {
+	if !a.frame(r) || !websocketOriginAllowed(r) {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+	var input struct {
+		Event string `json:"event"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 512)).Decode(&input); err != nil {
+		http.Error(w, "Invalid camera event", http.StatusBadRequest)
+		return
+	}
+	switch input.Event {
+	case "history_gap", "history_failed", "history_started", "video_decode_failed", "live_disconnected", "live_started":
+		log.Printf("deck_camera status=%s", input.Event)
+	default:
+		http.Error(w, "Invalid camera event", http.StatusBadRequest)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

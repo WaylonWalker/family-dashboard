@@ -356,6 +356,7 @@
     summary.textContent = "Changelog";
     changelog.append(summary);
     const releases = [
+      ["0.1.6", "Dedicated camera history and weather and events in the TV sidebar."],
       ["0.1.5", "Put update checks on Home and near the top of the quick menu. Improved controller back and focus."],
       ["0.1.4", "Added TV transport controls, Cameras, and shared sensor and departure alerts."],
       ["0.1.3", "Added the kiosk menu, direct app switching, and in-app update checks."],

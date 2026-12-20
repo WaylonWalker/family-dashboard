@@ -6,6 +6,16 @@ let selected = 0, target = null, paused = false, socket, mediaURL, request, pend
 let clipStart = null, clipEnd = null;
 const now = () => Math.floor(Date.now() / 1000);
 const base = () => "/kiosk/api/essentials/cameras/" + encodeURIComponent(cameras[selected]);
+const reported = new Map();
+function report(event) {
+  const time = Date.now();
+  if (time - (reported.get(event) || 0) < 30000) return;
+  reported.set(event, time);
+  fetch("/kiosk/api/deck-camera-telemetry", {
+    method:"POST", headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({event}), keepalive:true
+  }).catch(() => {});
+}
 function status(text) { $("status").textContent = text; }
 function timestamp() { return clipStart === null ? target : clipStart + Math.floor(video.currentTime); }
 function paint() {
@@ -80,7 +90,7 @@ function live() {
       chunks.push(data); append();
     }
   };
-  ws.onclose = () => { if (ws === socket) status("Live stream disconnected. Select Go live to reconnect."); };
+  ws.onclose = () => { if (ws === socket) { report("live_disconnected"); status("Live stream disconnected. Select Go live to reconnect."); } };
 }
 async function recording(at) {
   stop();
@@ -91,7 +101,11 @@ async function recording(at) {
   paint();
   try {
     const response = await fetch("/kiosk/api/recording/" + encodeURIComponent(cameras[selected]) + "?at=" + at, {signal:controller.signal});
-    if (!response.ok) throw Error(response.status === 404 ? "No recording at this time" : "Recording unavailable");
+    if (!response.ok) {
+      report(response.status === 404 ? "history_gap" : "history_failed");
+      status(response.status === 404 ? "No recording at this time" : "Recording unavailable");
+      return;
+    }
     const blob = await response.blob();
     if (id !== generation) return;
     mediaURL = URL.createObjectURL(blob);
@@ -101,7 +115,7 @@ async function recording(at) {
     video.src = mediaURL;
     play();
   } catch (error) {
-    if (id === generation) status(error.message);
+    if (id === generation) { report("history_failed"); status(error.message); }
   }
 }
 function select(index) {
@@ -140,8 +154,8 @@ $("pause").onclick = toggle;
 $("live").onclick = () => { paused = false; live(); paint(); };
 $("back").onclick = back;
 timeline.onchange = () => seek(Number(timeline.value));
-video.addEventListener("loadeddata", () => status(""));
-video.addEventListener("error", () => { if (video.getAttribute("src")) status("Video unavailable for this camera and time."); });
+video.addEventListener("loadeddata", () => { status(""); report(target === null ? "live_started" : "history_started"); });
+video.addEventListener("error", () => { if (video.getAttribute("src")) { report("video_decode_failed"); status("Video unavailable for this camera and time."); } });
 video.addEventListener("ended", () => { if (clipEnd > clipStart && clipEnd < now()-10) recording(clipEnd); });
 window.addEventListener("family-hq-deck-camera-control", event => {
   if ($("player").hidden) return;

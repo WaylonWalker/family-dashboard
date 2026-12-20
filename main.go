@@ -2063,6 +2063,7 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("GET /api/essentials/cameras/{camera}/live", a.requireDashboardReader(a.essentialsCameraLive))
 	mux.HandleFunc("GET /kiosk/deck-status", a.deckStatus)
 	mux.HandleFunc("GET /kiosk/deck-cameras", a.deckCameraPage)
+	mux.HandleFunc("POST /kiosk/api/deck-camera-telemetry", a.deckCameraTelemetry)
 	mux.HandleFunc("GET /kiosk/deck-cameras.js", func(w http.ResponseWriter, r *http.Request) {
 		serveDeckCameraAsset(w, "deck-cameras.js", "application/javascript; charset=utf-8")
 	})

@@ -1,6 +1,6 @@
 [package]
 name = "family-hq-deck"
-version = "0.1.5"
+version = "0.1.6"
 description = "Family HQ and Background TV launcher for Steam Deck"
 edition = "2021"
 
