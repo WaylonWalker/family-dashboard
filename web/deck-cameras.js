@@ -130,7 +130,7 @@ function live() {
   scrubbing = false; hidePreview();
   target = null;
   status("Connecting to live camera…");
-  video.poster = base() + "/snapshot?height=720&refresh=" + Date.now();
+  video.poster = base() + "/snapshot?height=360";
   if (!window.MediaSource) { status("Live video unsupported. Showing a snapshot."); return; }
   const codecs = ["avc1.640029","avc1.64002A","avc1.640033","hvc1.1.6.L153.B0"]
     .filter(codec => MediaSource.isTypeSupported('video/mp4; codecs="' + codec + '"'));
@@ -315,6 +315,7 @@ async function recording(at, forceMP4 = false, reuse = false) {
   }
   stop();
   target = at;
+  video.poster = "/kiosk/api/recording-preview/" + encodeURIComponent(cameras[selected]) + "?at=" + at;
   const id = generation;
   const controller = request = new AbortController();
   status("Loading recording…");
@@ -334,7 +335,6 @@ async function recording(at, forceMP4 = false, reuse = false) {
       if (id !== generation) return;
       clipStart = manifest.start;
       clipEnd = manifest.end;
-      video.poster = "";
       const player = hls = new Hls({enableWorker:false, startPosition:at-clipStart, backBufferLength:60, maxBufferLength:30});
       player.on(Hls.Events.ERROR, (_, error) => {
         if (id === generation && error.fatal) {
@@ -352,7 +352,6 @@ async function recording(at, forceMP4 = false, reuse = false) {
     mediaURL = URL.createObjectURL(blob);
     clipStart = at;
     clipEnd = Number(response.headers.get("X-Recording-End"));
-    video.poster = "";
     video.src = mediaURL;
     play();
   } catch (error) {
@@ -493,15 +492,24 @@ timeline.onpointerdown = event => {
   scrubPointer(event);
 };
 timeline.onpointermove = event => { if (draggingTimeline) scrubPointer(event); };
+timeline.addEventListener("wheel", event => {
+  if (!event.deltaY) return;
+  event.preventDefault();
+  seek((timestamp() ?? now()-10) - Math.sign(event.deltaY) * (event.shiftKey ? 60 : 5));
+}, {passive:false});
 timeline.onlostpointercapture = () => { draggingTimeline = false; commitSeek(); };
 
 let stalled;
 video.addEventListener("waiting", () => {
   clearTimeout(stalled);
-  if (target !== null && !paused && !scrubbing) stalled = setTimeout(() => report("history_buffering"), 1000);
+  if (!paused && !scrubbing) stalled = setTimeout(() => {
+    status(target === null ? "Buffering live video…" : "Buffering recording…");
+    if (target !== null) report("history_buffering");
+  }, 350);
 });
 for (const name of ["playing", "pause", "seeking", "emptied"]) video.addEventListener(name, () => clearTimeout(stalled));
 
+video.addEventListener("playing", () => { if (!scrubbing) status(""); });
 video.addEventListener("seeked", () => { if (!scrubbing) { hidePreview(); status(""); } });
 video.addEventListener("loadeddata", () => { if (!scrubbing) hidePreview(); status(""); report(target === null ? "live_started" : "history_started"); });
 video.addEventListener("error", () => { if (video.getAttribute("src")) { report("video_decode_failed"); status("Video unavailable for this camera and time."); } });
@@ -719,7 +727,7 @@ async function refreshCameraAlerts() {
     const data = new DOMParser().parseFromString(await response.text(), "text/html").body.dataset;
     const sensors = JSON.parse(data.rail || "{}").sensors || [];
     const minutes = Math.ceil((Number(data.leaveAt) - Date.now()) / 60000);
-    if (minutes >= 0 && minutes <= 20) sensors.push(minutes ? "Leave in " + minutes + " min" : "Leave now");
+    if (minutes >= 0 && minutes <= 20) sensors.push(minutes ? "Departure · " + minutes + " min" : "Departure · Leave now");
     const available = $("camera-status-alerts");
     const message = sensors.join(" · ");
     if (available.textContent !== message) available.textContent = message;

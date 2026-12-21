@@ -281,8 +281,12 @@ fn show_mode(app: &tauri::AppHandle, mode: &str, palette: Option<String>) -> Res
             if let Ok(state) = window.state::<DeckAlerts>().0.lock() {
                 send_alerts(&window, &state);
             }
-            let _ = window.show();
-            let _ = window.set_focus();
+            if window.show().is_ok() {
+                let _ = window.set_focus();
+                if let Some(main) = window.app_handle().get_webview_window("main") {
+                    let _ = main.hide();
+                }
+            }
         }
     })
     .on_navigation(move |url| {
@@ -399,6 +403,19 @@ fn show_mode(app: &tauri::AppHandle, mode: &str, palette: Option<String>) -> Res
     })
     .build()
     .map_err(|e| e.to_string())?;
+    let launcher_app = app.clone();
+    window.on_window_event(move |event| {
+        if matches!(event, tauri::WindowEvent::Destroyed)
+            && !["family-hq", "background-tv", "cameras"]
+                .iter()
+                .any(|other| *other != label && launcher_app.get_webview_window(other).is_some())
+        {
+            if let Some(main) = launcher_app.get_webview_window("main") {
+                let _ = main.show();
+                let _ = main.set_focus();
+            }
+        }
+    });
     #[cfg(target_os = "linux")]
     if label == "background-tv" {
         use webkit2gtk::{SettingsExt, WebViewExt};

@@ -151,6 +151,7 @@ struct Device {
     sources: HashMap<(u16, u16), Action>,
     next: HashMap<Action, Instant>,
     resync: bool,
+    playstation: bool,
     triggers: [u8; 2],
 }
 
@@ -170,6 +171,14 @@ impl Device {
             sources: HashMap::new(),
             next: HashMap::new(),
             resync: false,
+            playstation: path.file_name().is_some_and(|name| {
+                fs::read_to_string(
+                    Path::new("/sys/class/input")
+                        .join(name)
+                        .join("device/id/vendor"),
+                )
+                .is_ok_and(|vendor| vendor.trim() == "054c")
+            }),
             triggers: [0; 2],
         })
     }
@@ -200,7 +209,11 @@ impl Device {
                     return;
                 } // Use our own repeat cadence.
                 if value == 1 {
-                    button(code)
+                    button(match (self.playstation, code) {
+                        (true, 0x133) => 0x134,
+                        (true, 0x134) => 0x133,
+                        _ => code,
+                    })
                 } else {
                     None
                 }
