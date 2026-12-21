@@ -33,10 +33,17 @@ func (a *app) deckCameraRecording(w http.ResponseWriter, r *http.Request) {
 	hls := r.URL.Query().Get("format") == "hls"
 	duration := int64(30)
 	if hls {
-		duration = 120
+		duration = 5400
 	}
-	limit := min(start+duration, now-2)
-	segments, err := a.frigateRequest(r, fmt.Sprintf("/api/%s/recordings?after=%d&before=%d", camera, start-60, limit))
+	windowStart := start
+	if hls {
+		windowStart = start/300*300 - 3900
+	}
+	limit := min(windowStart+duration, now-2)
+	if hls && limit/60*60 > start {
+		limit = limit / 60 * 60
+	}
+	segments, err := a.frigateRequest(r, fmt.Sprintf("/api/%s/recordings?after=%d&before=%d", camera, windowStart-60, limit))
 	if err != nil {
 		http.Error(w, "Recording index unavailable", http.StatusBadGateway)
 		return
@@ -52,16 +59,24 @@ func (a *app) deckCameraRecording(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sort.Slice(spans, func(i, j int) bool { return spans[i].Start < spans[j].Start })
-	edge := float64(start)
-	for _, span := range spans {
-		if span.Start > edge+0.15 {
-			break
+	// Frigate compresses gaps. Keep a contiguous window so offsets track wall time.
+	contiguousEnd := func(from int64) int64 {
+		edge := float64(from)
+		for _, span := range spans {
+			if span.Start > edge+0.15 {
+				break
+			}
+			if span.End > edge {
+				edge = span.End
+			}
 		}
-		if span.End > edge {
-			edge = span.End
-		}
+		return min(int64(edge), limit)
 	}
-	end := min(int64(edge), limit)
+	end := contiguousEnd(windowStart)
+	if end <= start {
+		windowStart = start
+		end = contiguousEnd(start)
+	}
 	if end <= start {
 		http.Error(w, "No recording available for this time", http.StatusNotFound)
 		return
@@ -69,8 +84,8 @@ func (a *app) deckCameraRecording(w http.ResponseWriter, r *http.Request) {
 	if hls {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"start": start, "end": end,
-			"url": fmt.Sprintf("/kiosk/api/camera-vod/%s/%d/%d/master.m3u8", camera, start, end),
+			"start": windowStart, "end": end,
+			"url": fmt.Sprintf("/kiosk/api/camera-vod/%s/%d/%d/master.m3u8", camera, windowStart, end),
 		})
 		return
 	}
@@ -173,12 +188,12 @@ func (a *app) deckCameraVOD(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Pair Family HQ to view recordings", http.StatusForbidden)
 		return
 	}
-	if e1 != nil || e2 != nil || start < now-86400 || end > now || end <= start || end-start > 120 ||
+	if e1 != nil || e2 != nil || start < now-30*86400-5400 || end > now || end <= start || end-start > 5400 ||
 		!deckCameraName.MatchString(camera) || !deckHLSAsset.MatchString(asset) {
 		http.Error(w, "Invalid recording path", http.StatusBadRequest)
 		return
 	}
-	a.deckCameraMedia(w, r, fmt.Sprintf("/vod/%s/start/%d/end/%d/%s", camera, start, end, asset), strings.HasSuffix(asset, ".m3u8"))
+	a.deckCameraMedia(w, r, fmt.Sprintf("/vod/%s/start/%d/end/%d/%s", camera, start, end, asset), strings.HasSuffix(asset, ".m3u8"), start < now-3600)
 }
 
 func (a *app) deckPreparedPreview(w http.ResponseWriter, r *http.Request) {
@@ -191,7 +206,7 @@ func (a *app) deckPreparedPreview(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid preview path", http.StatusBadRequest)
 		return
 	}
-	a.deckCameraMedia(w, r, "/clips/previews/"+camera+"/"+asset, false)
+	a.deckCameraMedia(w, r, "/clips/previews/"+camera+"/"+asset, false, true)
 }
 
 func (a *app) deckPreparedPreviewIndex(w http.ResponseWriter, r *http.Request) {
@@ -240,7 +255,7 @@ func (a *app) deckPreparedPreviewIndex(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(result)
 }
 
-func (a *app) deckCameraMedia(w http.ResponseWriter, r *http.Request, path string, playlist bool) {
+func (a *app) deckCameraMedia(w http.ResponseWriter, r *http.Request, path string, playlist, cacheable bool) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	base := strings.TrimRight(strings.TrimSpace(os.Getenv("FRIGATE_BASE_URL")), "/")
 	if base == "" {
@@ -277,6 +292,9 @@ func (a *app) deckCameraMedia(w http.ResponseWriter, r *http.Request, path strin
 		if value := response.Header.Get(name); value != "" {
 			w.Header().Set(name, value)
 		}
+	}
+	if cacheable && !playlist {
+		w.Header().Set("Cache-Control", "private, max-age=300")
 	}
 	mediaType := "video/mp4"
 	if playlist {
@@ -406,6 +424,7 @@ func (a *app) deckPreviewFrame(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "private, max-age=300")
 	w.Header().Set("Content-Type", "image/webp")
 	_, _ = io.Copy(w, io.LimitReader(response.Body, 1<<20))
 }

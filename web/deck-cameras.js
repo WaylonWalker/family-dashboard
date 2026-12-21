@@ -278,7 +278,7 @@ async function recording(at, forceMP4 = false, reuse = false) {
       clipStart = manifest.start;
       clipEnd = manifest.end;
       video.poster = "";
-      const player = hls = new Hls({enableWorker:false, backBufferLength:60, maxBufferLength:30});
+      const player = hls = new Hls({enableWorker:false, startPosition:at-clipStart, backBufferLength:60, maxBufferLength:30});
       player.on(Hls.Events.ERROR, (_, error) => {
         if (id === generation && error.fatal) {
           report("history_hls_fallback");

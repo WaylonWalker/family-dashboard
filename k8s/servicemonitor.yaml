@@ -3,6 +3,7 @@ kind: ServiceMonitor
 metadata:
   name: family-dashboard
   labels:
+    release: observability
     app.kubernetes.io/name: family-dashboard
 spec:
   namespaceSelector:
