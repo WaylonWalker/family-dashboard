@@ -436,6 +436,13 @@ function cycleMode() {
   paint();
 }
 $("camera-mode").onclick = cycleMode;
+function toggleTimeline() {
+  timeline.hidden = !timeline.hidden;
+  $("timeline-toggle").setAttribute("aria-pressed", String(!timeline.hidden));
+  paint();
+  if (!timeline.hidden) activity();
+}
+$("timeline-toggle").onclick = toggleTimeline;
 function paintTimeline(at) {
   $("camera-mode").disabled = $("player").hidden;
   $("camera-hint").textContent = $("player").hidden ? "Y Layout · LB / RB Page" : [
@@ -443,7 +450,7 @@ function paintTimeline(at) {
     "Select Mode · D-pad Pan · Right stick ↑ / ↓ Zoom",
     "Select Mode · ↑ / ↓ 5 seconds · ← / → 1 minute · A Play here"
   ][mode];
-  if ($("player").hidden) return;
+  if (timeline.hidden) return;
   if (!timelineEnd || at > timelineEnd || at < timelineEnd-1800) {
     timelineEnd = Math.min(Math.ceil(now()/300)*300, Math.ceil((at + 900)/300)*300);
     const scale = $("timeline-scale");
@@ -509,6 +516,7 @@ window.addEventListener("family-hq-deck-camera-control", event => {
       return;
     }
   }
+  if (action === "pan") { toggleTimeline(); event.preventDefault(); return; }
   if (action === "mute") {
     cycleLayout();
     event.preventDefault(); return;
@@ -532,8 +540,7 @@ window.addEventListener("family-hq-deck-camera-control", event => {
     }
     return;
   }
-  if (action === "pan") setPanMode(!panMode);
-  else if (action === "back" && panMode) setPanMode(false);
+  if (action === "back" && panMode) setPanMode(false);
   else if (action === "back") back();
   else if (action === "previous" || action === "next" ||
     ((action === "left" || action === "right") && !document.activeElement.matches("select,input[type=range]"))) {
@@ -551,12 +558,39 @@ window.addEventListener("family-hq-deck-camera-control", event => {
   event.preventDefault();
 });
 window.addEventListener("pagehide", stop);
+const gridFrameIndexes = new Map();
+async function gridPreview(camera, at) {
+  const fallback = "/kiosk/api/recording-preview/" + camera + "?at=" + at;
+  if (at < now()-7200) return fallback;
+  const key = camera + ":" + Math.floor(at/3600);
+  let entry = gridFrameIndexes.get(key);
+  if (!entry || entry.expires < Date.now()) {
+    if (gridFrameIndexes.size >= 24) gridFrameIndexes.delete(gridFrameIndexes.keys().next().value);
+    entry = {
+      expires: Date.now()+15000,
+      frames: fetch("/kiosk/api/camera-preview-frames/" + camera + "?at=" + at)
+        .then(response => response.ok ? response.json() : []).catch(() => [])
+    };
+    gridFrameIndexes.set(key, entry);
+  }
+  let closest, distance = 15;
+  for (const frame of await entry.frames) {
+    const delta = Math.abs(Number(frame)-at);
+    if (delta < distance) { closest = frame; distance = delta; }
+  }
+  return closest ? "/kiosk/api/camera-preview-frame/" + camera + "/" + closest : fallback;
+}
 function snapshots() {
-  if (!grid.hidden && !document.hidden) grid.querySelectorAll("img").forEach(img => {
-    const source = target === null ? img.dataset.base + "?height=360&refresh=" + Date.now()
-      : "/kiosk/api/recording-preview/" + img.dataset.camera + "?at=" + target;
-    if (img.dataset.pending || img.getAttribute("src") === source) return;
-    img.dataset.pending = source;
+  if (!grid.hidden && !document.hidden) grid.querySelectorAll("img").forEach(async img => {
+    if (img.dataset.pending) return;
+    const at = target;
+    img.dataset.pending = "true";
+    const source = at === null ? img.dataset.base + "?height=360&refresh=" + Date.now()
+      : await gridPreview(img.dataset.camera, at);
+    if (!img.isConnected || grid.hidden || (at === null) !== (target === null) || img.getAttribute("src") === source) {
+      delete img.dataset.pending;
+      return;
+    }
     const next = new Image();
     next.onload = () => { img.src = source; delete img.dataset.pending; };
     next.onerror = () => { delete img.dataset.pending; };
@@ -583,7 +617,7 @@ function renderGrid(focus = false) {
     button.dataset.index = index;
     image.dataset.base = "/kiosk/api/essentials/cameras/" + encodeURIComponent(camera) + "/snapshot";
     button.append(image, caption);
-    button.onfocus = () => { selected = index; };
+    button.onfocus = () => { selected = index; activity(); };
     button.onclick = () => {
       if ((key === "stack" || key === "filmstrip") && master !== index) {
         master = selected = index;
@@ -629,7 +663,7 @@ function scheduleActivity() {
 }
 async function activity() {
   if (!cameras.length) return;
-  if ($("player").hidden || !timelineEnd) return;
+  if (timeline.hidden || !timelineEnd) return;
   const end = timelineEnd;
   const at = Math.min(now(), end-900);
   const key = cameras[selected] + ":" + end;
@@ -660,3 +694,20 @@ async function activity() {
     if (!request.signal.aborted) panel.textContent = "Activity unavailable";
   }
 }
+
+async function refreshCameraAlerts() {
+  try {
+    const response = await fetch("/kiosk/deck-status");
+    if (!response.ok) return;
+    const data = new DOMParser().parseFromString(await response.text(), "text/html").body.dataset;
+    const sensors = JSON.parse(data.rail || "{}").sensors || [];
+    const minutes = Math.ceil((Number(data.leaveAt) - Date.now()) / 60000);
+    if (minutes >= 0 && minutes <= 20) sensors.push(minutes ? "Leave in " + minutes + " min" : "Leave now");
+    const available = $("camera-status-alerts");
+    const message = sensors.join(" · ");
+    if (available.textContent !== message) available.textContent = message;
+    available.hidden = !message;
+  } catch { /* Keep the last status when the network is temporarily unavailable. */ }
+}
+refreshCameraAlerts();
+setInterval(refreshCameraAlerts, 25000);

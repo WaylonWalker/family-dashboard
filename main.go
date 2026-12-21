@@ -2003,8 +2003,23 @@ func (a *app) deckStatus(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	a.frigateMu.Lock()
-	sensorWarning := len(a.frigateActive) > 0
+	sensors := make([]string, 0, len(a.frigateActive))
+	for _, event := range a.frigateActive {
+		label := strings.TrimSpace(event.Sensor)
+		if label == "" {
+			label = "Sensor"
+		}
+		switch event.Kind {
+		case "water":
+			label += " · Water detected"
+		case "temperature":
+			label += " · Temperature out of range"
+		}
+		sensors = append(sensors, label)
+	}
+	sensorWarning := len(sensors) > 0
 	a.frigateMu.Unlock()
+	sort.Strings(sensors)
 	var leaveAt int64
 	if !leave.IsZero() {
 		leaveAt = leave.UnixMilli()
@@ -2033,7 +2048,7 @@ func (a *app) deckStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	rail, _ := json.Marshal(map[string]any{
 		"temp": page.Weather.Current.Temp, "condition": page.Weather.Current.Condition,
-		"wear": page.Weather.Current.Wear, "events": events,
+		"wear": page.Weather.Current.Wear, "events": events, "sensors": sensors,
 	})
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = fmt.Fprintf(w, `<!doctype html><html lang="en"><title>Family HQ display alerts</title><body data-deck-status="1" data-sensor="%t" data-leave-at="%d" data-rail="%s"></body></html>`, sensorWarning, leaveAt, template.HTMLEscapeString(string(rail)))

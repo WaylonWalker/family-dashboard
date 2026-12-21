@@ -7,13 +7,15 @@
 <script defer src="/kiosk/deck-hls-1.7.5.js"></script>
 <script defer src="/kiosk/deck-cameras.js"></script>
 <main>
-<header><h1>Cameras</h1><time id="camera-clock"></time><span id="camera-alerts" aria-live="polite" hidden></span><strong id="position">Live grid</strong><button id="layout">Layout: Quad</button></header>
+<header><h1>Cameras</h1><time id="camera-clock"></time><span id="camera-alerts" aria-hidden="true" aria-live="polite" hidden></span><span id="camera-status-alerts" aria-live="polite" hidden></span><strong id="position">Live grid</strong><button id="layout">Layout: Quad</button></header>
+<div id="camera-stage">
 <section id="grid" aria-label="Camera grid"></section>
 <section id="player" hidden aria-label="Selected camera">
   <div id="viewport"><video id="video" tabindex="0" aria-label="Camera playback" playsinline muted></video><canvas id="freeze-frame" hidden></canvas><video id="prepared-preview" preload="metadata" muted playsinline hidden></video><img id="preview" alt="Recording preview" hidden><span id="preview-label" hidden>Scrub preview</span></div>
-  <div id="activity" aria-label="Recording timeline"><div id="timeline-scale"></div><div id="timeline-marks"></div><output id="timeline-cursor"></output></div>
 </section>
-<div id="transport"><button id="previous" class="transport-icon" aria-label="Previous camera" title="Previous camera">‹</button><button id="pause" class="transport-icon" aria-label="Pause" title="Pause">Ⅱ</button><button id="camera-mode" title="Select changes control mode">Navigation</button><button id="review">−1 min</button><button id="live">Go live</button><button id="speed" aria-label="Playback speed 1×">Speed 1×</button><button id="zoom-out" aria-label="Zoom out">−</button><button id="zoom-in" aria-label="Zoom in">+</button><button id="pan" class="transport-icon" aria-label="Pan with trackpad" title="Pan with trackpad" aria-pressed="false">✥</button><button id="next" class="transport-icon" aria-label="Next camera" title="Next camera">›</button><button id="back" class="transport-icon" aria-label="Camera grid" title="Camera grid">▦</button></div>
+<div id="activity" aria-label="Recording timeline"><div id="timeline-scale"></div><div id="timeline-marks"></div><output id="timeline-cursor"></output></div>
+</div>
+<div id="transport"><button id="timeline-toggle" aria-pressed="true">Timeline</button><button id="previous" class="transport-icon" aria-label="Previous camera" title="Previous camera">‹</button><button id="pause" class="transport-icon" aria-label="Pause" title="Pause">Ⅱ</button><button id="camera-mode" title="Select changes control mode">Navigation</button><button id="review">−1 min</button><button id="live">Go live</button><button id="speed" aria-label="Playback speed 1×">Speed 1×</button><button id="zoom-out" aria-label="Zoom out">−</button><button id="zoom-in" aria-label="Zoom in">+</button><button id="pan" class="transport-icon" aria-label="Pan with trackpad" title="Pan with trackpad" aria-pressed="false">✥</button><button id="next" class="transport-icon" aria-label="Next camera" title="Next camera">›</button><button id="back" class="transport-icon" aria-label="Camera grid" title="Camera grid">▦</button></div>
 <footer><span id="status" role="status"></span><span id="camera-hint"></span></footer>
 </main>
 </html>

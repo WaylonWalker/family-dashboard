@@ -60,7 +60,7 @@
     if (!document.body) return;
     const now = Date.now();
     const messages = [];
-    if (now < expires && snapshot.sensor) messages.push("Sensor warning");
+    if (now < expires && snapshot.sensor) messages.push(...(snapshot.rail?.sensors?.length ? snapshot.rail.sensors : ["Sensor warning"]));
     if (now < expires && snapshot.leave > now - 60000 && snapshot.leave <= now + 20 * 60000) {
       const minutes = Math.ceil((snapshot.leave - now) / 60000);
       messages.push(minutes > 0 ? `Leave in ${minutes} min` : "Leave now");
@@ -86,9 +86,8 @@
       strip = document.createElement("aside");
       strip.setAttribute("aria-live", "polite");
       Object.assign(strip.style, {
-        position: "fixed", zIndex: "2147483645", top: "1rem", left: "50%",
-        transform: "translateX(-50%)", padding: ".4rem .75rem", borderRadius: "8px",
-        background: "#34291c", color: "#fff2d4", font: "600 15px system-ui", pointerEvents: "none"
+        position: "fixed", zIndex: "2147483645", top: "1rem", right: "1rem", padding: ".4rem .75rem", borderRadius: "8px",
+        background: "var(--surface, #1c2821)", color: "var(--ink, #f1f1e4)", borderLeft: "3px solid #ffbd74", font: "600 15px system-ui", pointerEvents: "none"
       });
       (document.fullscreenElement || document.body).append(strip);
     }

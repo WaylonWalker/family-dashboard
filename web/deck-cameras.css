@@ -64,3 +64,13 @@ main{grid-template-rows:auto minmax(0,1fr) auto auto}
 
 #transport .transport-icon{width:36px;height:36px;padding:0;display:grid;place-items:center;border:0;border-radius:50%;font-size:21px;background:#2b3b32}
 #transport .transport-icon[aria-pressed=true]{background:#b4d28d;color:#131917}
+
+#camera-stage{display:grid;grid-template-columns:minmax(0,1fr) clamp(88px,10vw,120px);min-height:0;gap:5px}
+#camera-stage:has(#activity[hidden]){grid-template-columns:minmax(0,1fr)}
+#player{grid-template-columns:minmax(0,1fr)}
+#viewport #preview,#viewport #prepared-preview{inset:0;width:100%;height:100%;border:0;border-radius:0;pointer-events:none}
+#preview-label{z-index:1}
+#camera-alerts{background:#34291c;border-left:3px solid #ffbd74;border-radius:4px;padding:4px 8px}
+
+#camera-alerts{display:none!important}
+#camera-status-alerts{color:#ffdc97;background:#34291c;border-left:3px solid #ffbd74;border-radius:4px;padding:4px 8px}
