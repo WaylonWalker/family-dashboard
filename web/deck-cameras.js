@@ -5,7 +5,8 @@ const cameras = [];
 let selected = 0, target = null, paused = false, socket, mediaURL, request, pending, generation = 0;
 let clipStart = null, clipEnd = null;
 let zoom = 1, panX = 0, panY = 0, master = 0, gridRequest;
-const speed = $("speed");
+const speed = $("speed"), rates = [.5, 1, 1.5, 2];
+let playbackRate = 1;
 function framing() {
   const viewport = $("viewport");
   viewport.style.setProperty("--zoom", zoom);
@@ -29,7 +30,7 @@ function setPanMode(enabled) {
   if (enabled) {
     if (zoom === 1) zoomBy(.5);
     video.focus();
-    status("Pan with the right trackpad. Press B or R3 to stop.");
+    status("Pan with the right stick or right trackpad. Press B or R3 to stop.");
     try { view.requestPointerLock?.()?.catch?.(() => {}); } catch {}
   } else {
     if (document.pointerLockElement === view) document.exitPointerLock();
@@ -62,7 +63,12 @@ view.addEventListener("pointermove", event => {
   framing();
 });
 view.addEventListener("lostpointercapture", () => { drag = null; });
-speed.onchange = () => { video.playbackRate = target === null ? 1 : Number(speed.value); };
+speed.onclick = () => {
+  playbackRate = rates[(rates.indexOf(playbackRate) + 1) % rates.length];
+  speed.textContent = "Speed " + playbackRate + "×";
+  speed.setAttribute("aria-label", "Playback speed " + playbackRate + "×");
+  video.playbackRate = playbackRate;
+};
 
 const preview = $("preview"), prepared = $("prepared-preview");
 let hls = null, preparedTarget, previewSerial = 0;
@@ -108,7 +114,7 @@ function stop() {
   if (mediaURL) URL.revokeObjectURL(mediaURL);
   mediaURL = null; clipStart = null; clipEnd = null;
 }
-function play() { video.playbackRate = target === null ? 1 : Number(speed.value); if (!paused) video.play().catch(() => status("Press A to play")); }
+function play() { video.playbackRate = target === null ? 1 : playbackRate; if (!paused) video.play().catch(() => status("Press A to play")); }
 function live() {
   stop();
   scrubbing = false; hidePreview();
@@ -386,8 +392,15 @@ window.addEventListener("family-hq-deck-camera-control", event => {
     event.preventDefault(); return;
   }
   if (!$("player").hidden && action.startsWith("scroll")) {
-    if (action === "scrollup" || action === "scrolldown") zoomBy(action === "scrollup" ? .15 : -.15);
-    else if (zoom > 1) { panX = Math.max(-200, Math.min(200, panX + (action === "scrollleft" ? -12 : 12))); framing(); }
+    const horizontal = action === "scrollleft" || action === "scrollright";
+    const delta = action === "scrollleft" || action === "scrollup" ? -1 : 1;
+    if (panMode || horizontal) {
+      const limitX = view.clientWidth * (zoom - 1) / 2;
+      const limitY = view.clientHeight * (zoom - 1) / 2;
+      if (horizontal) panX = Math.max(-limitX, Math.min(limitX, panX + delta * 16));
+      else panY = Math.max(-limitY, Math.min(limitY, panY + delta * 16));
+      framing();
+    } else zoomBy(-delta * .15);
     event.preventDefault(); return;
   }
   if ($("player").hidden) {
