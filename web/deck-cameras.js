@@ -82,6 +82,7 @@ const previewIndexes = new Map();
 let scrubbing = false, previewAt = 0, queuedPreview, previewBusy = false;
 let imageLoading = false, queuedImage;
 const layouts = [["quad","Quad",4],["single","Single",1],["stack","Main + stack",4],["filmstrip","Main + filmstrip",4]];
+let gridPaused = false;
 let layoutIndex = 0;
 try { layoutIndex = Math.max(0, layouts.findIndex(([key]) => key === localStorage.getItem("deck.cameraLayout"))); } catch {}
 const historySeconds = 30 * 86400;
@@ -103,7 +104,10 @@ function paint() {
   const time = timestamp(), behind = time === null ? 0 : Math.max(1, now() - time);
   $("camera-clock").textContent = new Date().toLocaleTimeString([], {hour:"numeric",minute:"2-digit"});
   $("preview-label").hidden = !scrubbing;
-  speed.disabled = time === null;
+  speed.disabled = time === null || !grid.hidden;
+  const isPaused = grid.hidden ? paused : gridPaused;
+  $("pause").textContent = isPaused ? "▶" : "Ⅱ";
+  $("pause").setAttribute("aria-label", isPaused ? "Play" : "Pause");
   $("position").textContent = ($("player").hidden ? "Grid" : cameras[selected]) + (paused && time !== null ? " · PAUSED" : "") + (time === null
     ? " · LIVE" : " · " + new Date(time * 1000).toLocaleString() + " · " + Math.ceil(behind / 60) + " min behind");
   paintTimeline(time ?? now()-10);
@@ -280,7 +284,12 @@ function seekPrepared() {
   if (Number.isFinite(time) && Math.abs(prepared.currentTime - time) > .05) {
     prepared.currentTime = time;
   } else if (prepared.readyState >= 2) {
-    prepared.hidden = false;
+    const freeze = $("freeze-frame");
+    if (!prepared.videoWidth) return;
+    freeze.width = prepared.videoWidth;
+    freeze.height = prepared.videoHeight;
+    freeze.getContext("2d").drawImage(prepared, 0, 0);
+    freeze.hidden = false;
     preview.hidden = true;
   }
 }
@@ -364,7 +373,7 @@ function seek(time, hold = false) {
   if ($("player").hidden) {
     target = Math.max(now()-historySeconds, Math.min(now()-10, Math.round(time)));
     paint();
-    gridRequest ??= setTimeout(() => { gridRequest = undefined; snapshots(); activity(); }, 150);
+    gridRequest ??= setTimeout(() => { gridRequest = undefined; snapshots(true); activity(); }, 150);
     return;
   }
   if (!scrubbing) {
@@ -401,7 +410,13 @@ function back() {
   status(""); paint();
 }
 function toggle() {
-  paused = !video.paused;
+  if (!grid.hidden) {
+    gridPaused = !gridPaused;
+    if (!gridPaused) snapshots();
+    paint();
+    return;
+  }
+  paused = !paused;
   if (paused) {
     if (target === null) {
       target = now()-10;
@@ -580,8 +595,8 @@ async function gridPreview(camera, at) {
   }
   return closest ? "/kiosk/api/camera-preview-frame/" + camera + "/" + closest : fallback;
 }
-function snapshots() {
-  if (!grid.hidden && !document.hidden) grid.querySelectorAll("img").forEach(async img => {
+function snapshots(force = false) {
+  if ((force || !gridPaused) && !grid.hidden && !document.hidden) grid.querySelectorAll("img").forEach(async img => {
     if (img.dataset.pending) return;
     const at = target;
     img.dataset.pending = "true";
@@ -626,7 +641,7 @@ function renderGrid(focus = false) {
     };
     grid.append(button);
   });
-  snapshots();
+  snapshots(true);
   if (focus) grid.querySelector(`[data-index="${selected}"]`)?.focus();
   activity();
 }
@@ -672,12 +687,13 @@ async function activity() {
   activityRequest?.abort();
   const request = activityRequest = new AbortController();
   const panel = $("timeline-marks");
-  panel.replaceChildren();
+  panel.textContent = "Loading events…";
   try {
     const response = await fetch("/kiosk/api/camera-activity/" + encodeURIComponent(cameras[selected]) + "?at=" + at, {signal: request.signal});
     if (!response.ok) throw Error("Activity unavailable");
     const items = await response.json();
     if (key !== activityKey) return;
+    panel.replaceChildren();
     for (const item of items) {
       if (item.at < end-1800 || item.at > end) continue;
       const mark = document.createElement("span");
@@ -688,6 +704,7 @@ async function activity() {
       mark.title = (item.detection ? "Detection " : "Motion ") + timeLabel(item.at);
       panel.append(mark);
     }
+    if (!panel.children.length) panel.textContent = "No events";
   } catch {
     if (activityRequest !== request) return;
     activityKey = undefined;
