@@ -159,7 +159,7 @@ func (a *app) deckCameraPreview(w http.ResponseWriter, r *http.Request) {
 	camera := r.PathValue("camera")
 	at, err := strconv.ParseInt(r.URL.Query().Get("at"), 10, 64)
 	now := a.now().Unix()
-	if err != nil || !deckCameraName.MatchString(camera) || at > now-10 || at < now-86400 {
+	if err != nil || !deckCameraName.MatchString(camera) || at > now-10 || at < now-30*86400 {
 		http.Error(w, "Invalid camera or preview time", http.StatusBadRequest)
 		return
 	}
@@ -220,7 +220,7 @@ func (a *app) deckPreparedPreviewIndex(w http.ResponseWriter, r *http.Request) {
 	camera := r.PathValue("camera")
 	at, err := strconv.ParseInt(r.URL.Query().Get("at"), 10, 64)
 	now := a.now().Unix()
-	if err != nil || !deckCameraName.MatchString(camera) || at < now-86400 || at > now {
+	if err != nil || !deckCameraName.MatchString(camera) || at < now-30*86400 || at > now {
 		http.Error(w, "Invalid preview time", http.StatusBadRequest)
 		return
 	}
@@ -320,7 +320,7 @@ func (a *app) deckCameraActivity(w http.ResponseWriter, r *http.Request) {
 	camera := r.PathValue("camera")
 	at, err := strconv.ParseInt(r.URL.Query().Get("at"), 10, 64)
 	now := a.now().Unix()
-	if err != nil || !deckCameraName.MatchString(camera) || at < now-86400 || at > now+5 {
+	if err != nil || !deckCameraName.MatchString(camera) || at < now-30*86400 || at > now+5 {
 		http.Error(w, "Invalid camera or time", http.StatusBadRequest)
 		return
 	}
@@ -365,6 +365,9 @@ func (a *app) deckCameraActivity(w http.ResponseWriter, r *http.Request) {
 		output = append(output, mark)
 	}
 	sort.Slice(output, func(i, j int) bool { return output[i].At < output[j].At })
+	if end < now-120 {
+		w.Header().Set("Cache-Control", "private, max-age=300")
+	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	_ = json.NewEncoder(w).Encode(output)
 }
