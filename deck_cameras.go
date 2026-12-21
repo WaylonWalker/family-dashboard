@@ -139,6 +139,8 @@ func (a *app) deckCameraTelemetry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch input.Event {
+	case "input_menu", "input_select", "input_trigger_light", "input_trigger_medium", "input_trigger_full", "input_pointer_locked", "input_pointer_motion":
+		log.Printf("deck_camera status=%s", input.Event)
 	case "history_gap", "history_failed", "history_buffering", "history_hls_fallback", "history_started", "video_decode_failed", "live_disconnected", "live_started":
 		log.Printf("deck_camera status=%s", input.Event)
 	default:

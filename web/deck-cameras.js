@@ -9,6 +9,10 @@ const speed = $("speed"), rates = [.5, 1, 1.5, 2];
 let playbackRate = 1;
 function framing() {
   const viewport = $("viewport");
+  const limitX = viewport.clientWidth * (zoom - 1) / 2;
+  const limitY = viewport.clientHeight * (zoom - 1) / 2;
+  panX = Math.max(-limitX, Math.min(limitX, panX));
+  panY = Math.max(-limitY, Math.min(limitY, panY));
   viewport.style.setProperty("--zoom", zoom);
   viewport.style.setProperty("--pan-x", panX + "px");
   viewport.style.setProperty("--pan-y", panY + "px");
@@ -26,11 +30,11 @@ function setPanMode(enabled) {
   panMode = enabled;
   lastPointer = null;
   $("pan").setAttribute("aria-pressed", String(enabled));
-  $("pan").textContent = enabled ? "✥ Pan on" : "✥ Pan";
+  $("pan").textContent = "✥";
   if (enabled) {
     if (zoom === 1) zoomBy(.5);
     video.focus();
-    status("Pan with the right stick or right trackpad. Press B or R3 to stop.");
+    status("Pan with the right trackpad. Press B or R3 to stop.");
     try { view.requestPointerLock?.()?.catch?.(() => {}); } catch {}
   } else {
     if (document.pointerLockElement === view) document.exitPointerLock();
@@ -42,13 +46,15 @@ document.addEventListener("pointerlockchange", () => {
   if (panMode && document.pointerLockElement !== view) setPanMode(false);
 });
 document.addEventListener("pointermove", event => {
-  if (!panMode || event.pointerType !== "mouse") return;
+  if ((!panMode && mode !== 1) || event.pointerType !== "mouse" || drag) return;
   const locked = document.pointerLockElement === view;
   const dx = locked ? event.movementX : lastPointer ? event.clientX - lastPointer.x : 0;
   const dy = locked ? event.movementY : lastPointer ? event.clientY - lastPointer.y : 0;
   lastPointer = {x:event.clientX,y:event.clientY};
-  panX = Math.max(-view.clientWidth/2, Math.min(view.clientWidth/2, panX + dx));
-  panY = Math.max(-view.clientHeight/2, Math.min(view.clientHeight/2, panY + dy));
+  if (!dx && !dy) return;
+  report(locked ? "input_pointer_locked" : "input_pointer_motion");
+  panX += dx;
+  panY += dy;
   framing();
 });
 view.addEventListener("pointerdown", event => {
@@ -58,8 +64,8 @@ view.addEventListener("pointerdown", event => {
 });
 view.addEventListener("pointermove", event => {
   if (drag?.id !== event.pointerId) return;
-  panX = Math.max(-view.clientWidth/2, Math.min(view.clientWidth/2, drag.panX + event.clientX-drag.x));
-  panY = Math.max(-view.clientHeight/2, Math.min(view.clientHeight/2, drag.panY + event.clientY-drag.y));
+  panX = drag.panX + event.clientX - drag.x;
+  panY = drag.panY + event.clientY - drag.y;
   framing();
 });
 view.addEventListener("lostpointercapture", () => { drag = null; });
@@ -402,7 +408,8 @@ function toggle() {
       recording(target);
     } else video.pause();
   } else play();
-  $("pause").textContent = paused ? "Play" : "Pause";
+  $("pause").textContent = paused ? "▶" : "Ⅱ";
+  $("pause").setAttribute("aria-label", paused ? "Play" : "Pause");
   paint();
 }
 $("previous").onclick = () => select(selected-1);
@@ -420,6 +427,7 @@ function commitSeek() {
 function cycleMode() {
   if ($("player").hidden) return;
   commitSeek();
+  lastPointer = null;
   mode = (mode + 1) % modes.length;
   $("camera-mode").textContent = modes[mode];
   timeline.dataset.active = String(mode === 2);
@@ -477,6 +485,10 @@ video.addEventListener("error", () => { if (video.getAttribute("src")) { report(
 video.addEventListener("ended", () => { if (clipEnd > clipStart && clipEnd < now()-10) recording(clipEnd); });
 window.addEventListener("family-hq-deck-camera-control", event => {
   const { action, strength } = event.detail;
+  if (action === "menu" || action === "keyboard") report(action === "menu" ? "input_menu" : "input_select");
+  if (action.startsWith("scrub")) {
+    report(strength < .35 ? "input_trigger_light" : strength < .8 ? "input_trigger_medium" : "input_trigger_full");
+  }
   if (!$("player").hidden) {
     const vertical = action === "up" || action === "down";
     const horizontal = action === "left" || action === "right";
@@ -486,8 +498,8 @@ window.addEventListener("family-hq-deck-camera-control", event => {
     else if (mode === 2 && action === "activate" && scrubbing) { commitSeek(); event.preventDefault(); }
     else if (mode === 1 && (vertical || horizontal)) {
       if (zoom === 1) zoomBy(.5);
-      if (horizontal) panX = Math.max(-view.clientWidth*(zoom-1)/2, Math.min(view.clientWidth*(zoom-1)/2, panX-direction*18));
-      else panY = Math.max(-view.clientHeight*(zoom-1)/2, Math.min(view.clientHeight*(zoom-1)/2, panY-direction*18));
+      if (horizontal) panX += direction * 18;
+      else panY += direction * 18;
       framing();
     }
     if (action === "keyboard" || ((mode === 1 || mode === 2) && (vertical || horizontal)) ||
@@ -505,15 +517,9 @@ window.addEventListener("family-hq-deck-camera-control", event => {
     event.preventDefault(); return;
   }
   if (!$("player").hidden && action.startsWith("scroll")) {
-    const horizontal = action === "scrollleft" || action === "scrollright";
-    const delta = action === "scrollleft" || action === "scrollup" ? -1 : 1;
-    if (panMode || horizontal) {
-      const limitX = view.clientWidth * (zoom - 1) / 2;
-      const limitY = view.clientHeight * (zoom - 1) / 2;
-      if (horizontal) panX = Math.max(-limitX, Math.min(limitX, panX + delta * 16));
-      else panY = Math.max(-limitY, Math.min(limitY, panY + delta * 16));
-      framing();
-    } else zoomBy(-delta * .15);
+    if (action === "scrollup" || action === "scrolldown") {
+      zoomBy(action === "scrollup" ? .15 : -.15);
+    }
     event.preventDefault(); return;
   }
   if ($("player").hidden) {
