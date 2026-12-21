@@ -371,6 +371,7 @@
     summary.textContent = "Changelog";
     changelog.append(summary);
     const releases = [
+      ["0.1.10", "Named sensor alerts on Deck home and Background TV."],
       ["0.1.9", "Trackpad pan, camera cycling, and quick menu with alerts, events and exit."],
       ["0.1.8", "Camera activity, history grids, shared sidebar, zoom, and playback speed."],
       ["0.1.7", "Faster Frigate review, tighter camera layouts, and dark startup."],
