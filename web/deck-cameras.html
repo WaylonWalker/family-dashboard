@@ -10,7 +10,7 @@
 <header><h1>Cameras</h1><time id="camera-clock"></time><span id="camera-alerts" aria-live="polite" hidden></span><strong id="position">Live grid</strong><button id="layout">Layout: Quad</button></header>
 <section id="grid" aria-label="Camera grid"></section>
 <section id="player" hidden aria-label="Selected camera">
-  <div id="viewport"><video id="video" tabindex="0" aria-label="Camera playback" playsinline muted></video><video id="prepared-preview" preload="metadata" muted playsinline hidden></video><img id="preview" alt="Recording preview" hidden><span id="preview-label" hidden>Scrub preview</span></div>
+  <div id="viewport"><video id="video" tabindex="0" aria-label="Camera playback" playsinline muted></video><canvas id="freeze-frame" hidden></canvas><video id="prepared-preview" preload="metadata" muted playsinline hidden></video><img id="preview" alt="Recording preview" hidden><span id="preview-label" hidden>Scrub preview</span></div>
   <div id="activity" aria-label="Recording timeline"><div id="timeline-scale"></div><div id="timeline-marks"></div><output id="timeline-cursor"></output></div>
 </section>
 <div id="transport"><button id="previous">Previous camera</button><button id="pause">Pause</button><button id="camera-mode" title="Select changes control mode">Navigation</button><button id="review">−1 min</button><button id="live">Go live</button><button id="speed" aria-label="Playback speed 1×">Speed 1×</button><button id="zoom-out" aria-label="Zoom out">−</button><button id="zoom-in" aria-label="Zoom in">+</button><button id="pan" aria-pressed="false">✥ Pan</button><button id="next">Next camera</button><button id="back">Grid</button></div>

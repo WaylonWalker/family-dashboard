@@ -341,6 +341,7 @@ func (a *app) deckCameraActivity(w http.ResponseWriter, r *http.Request) {
 	type activity struct {
 		At        int64 `json:"at"`
 		Detection bool  `json:"detection"`
+		Motion    int   `json:"motion"`
 	}
 	minutes := make(map[int64]activity)
 	for _, span := range spans {
@@ -351,8 +352,11 @@ func (a *app) deckCameraActivity(w http.ResponseWriter, r *http.Request) {
 		bucket := stamp / 60
 		current, ok := minutes[bucket]
 		if !ok || (span.Objects > 0 && !current.Detection) || ((span.Objects > 0) == current.Detection && stamp < current.At) {
-			minutes[bucket] = activity{stamp, span.Objects > 0}
+			current.At = stamp
 		}
+		current.Detection = current.Detection || span.Objects > 0
+		current.Motion += span.Motion
+		minutes[bucket] = current
 	}
 	output := make([]activity, 0, len(minutes))
 	for _, mark := range minutes {

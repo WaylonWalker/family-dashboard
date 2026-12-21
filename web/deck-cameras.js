@@ -73,7 +73,8 @@ speed.onclick = () => {
 const preview = $("preview"), prepared = $("prepared-preview");
 let hls = null, preparedTarget, previewSerial = 0;
 const previewIndexes = new Map();
-let scrubbing = false, previewAt = 0;
+let scrubbing = false, previewAt = 0, queuedPreview, previewBusy = false;
+let imageLoading = false, queuedImage;
 const layouts = [["quad","Quad",4],["single","Single",1],["stack","Main + stack",4],["filmstrip","Main + filmstrip",4]];
 let layoutIndex = 0;
 try { layoutIndex = Math.max(0, layouts.findIndex(([key]) => key === localStorage.getItem("deck.cameraLayout"))); } catch {}
@@ -169,13 +170,53 @@ function live() {
   ws.onclose = () => { if (ws === socket) { report("live_disconnected"); status("Live stream disconnected. Select Go live to reconnect."); } };
 }
 function hidePreview() {
+  $("freeze-frame").hidden = true;
   previewSerial++;
+  queuedPreview = queuedImage = undefined;
   preview.hidden = true;
   preview.removeAttribute("src");
   prepared.hidden = true;
 }
-async function requestPreview(at) {
-  const id = ++previewSerial;
+function requestPreview(at) {
+  queuedPreview = at;
+  if (!previewBusy) drainPreviews();
+}
+async function drainPreviews() {
+  previewBusy = true;
+  try {
+    while (scrubbing && queuedPreview !== undefined) {
+      const at = queuedPreview;
+      queuedPreview = undefined;
+      await resolvePreview(at);
+    }
+  } finally {
+    previewBusy = false;
+  }
+}
+function showPreview(src) {
+  if (preview.getAttribute("src") === src) { queuedImage = undefined; return; }
+  queuedImage = src;
+  if (imageLoading) return;
+  const id = previewSerial;
+  const image = new Image();
+  queuedImage = undefined;
+  imageLoading = true;
+  image.onload = () => {
+    if (scrubbing && id === previewSerial) {
+      preview.src = src;
+      prepared.hidden = true;
+    }
+    next();
+  };
+  image.onerror = next;
+  function next() {
+    imageLoading = false;
+    if (scrubbing && queuedImage) showPreview(queuedImage);
+  }
+  image.src = src;
+}
+async function resolvePreview(at) {
+  const id = previewSerial;
   const camera = encodeURIComponent(cameras[selected]);
   const key = camera + ":" + Math.floor(at / 3600);
   let entry = previewIndexes.get(key);
@@ -206,9 +247,8 @@ async function requestPreview(at) {
       }
       if (closest) {
         preparedTarget = undefined;
-        prepared.hidden = true;
         const src = "/kiosk/api/camera-preview-frame/" + camera + "/" + closest;
-        if (preview.getAttribute("src") !== src) preview.src = src;
+        showPreview(src);
         return;
       }
     }
@@ -218,7 +258,7 @@ async function requestPreview(at) {
   if (!item) {
     prepared.hidden = true;
     preparedTarget = undefined;
-    preview.src = "/kiosk/api/recording-preview/" + camera + "?at=" + at;
+    showPreview("/kiosk/api/recording-preview/" + camera + "?at=" + at);
     return;
   }
   preparedTarget = Math.max(0, at-item.start);
@@ -244,7 +284,7 @@ prepared.addEventListener("seeked", () => {
 });
 prepared.addEventListener("error", () => {
   prepared.hidden = true;
-  if (scrubbing) preview.src = "/kiosk/api/recording-preview/" + encodeURIComponent(cameras[selected]) + "?at=" + target;
+  if (scrubbing) showPreview("/kiosk/api/recording-preview/" + encodeURIComponent(cameras[selected]) + "?at=" + target);
 });
 
 async function recording(at, forceMP4 = false, reuse = false) {
@@ -252,8 +292,9 @@ async function recording(at, forceMP4 = false, reuse = false) {
   if (reuse && hls && clipStart !== null && at >= clipStart && at < clipEnd-1) {
     target = at;
     video.currentTime = at-clipStart;
-    hidePreview();
-    status(""); play(); paint();
+    status("Loading recording…");
+    if (!video.seeking) hidePreview();
+    status(video.seeking ? "Loading recording…" : ""); play(); paint();
     return;
   }
   stop();
@@ -316,11 +357,17 @@ function seek(time, hold = false) {
   if ($("player").hidden) {
     target = Math.max(now()-86400, Math.min(now()-10, Math.round(time)));
     paint();
-    clearTimeout(gridRequest);
-    gridRequest = setTimeout(() => { snapshots(); activity(); }, 280);
+    gridRequest ??= setTimeout(() => { gridRequest = undefined; snapshots(); activity(); }, 150);
     return;
   }
   if (!scrubbing) {
+    if (video.readyState >= 2 && video.videoWidth) {
+      const freeze = $("freeze-frame");
+      freeze.width = Math.min(video.videoWidth, 960);
+      freeze.height = Math.round(freeze.width * video.videoHeight / video.videoWidth);
+      freeze.getContext("2d").drawImage(video, 0, 0, freeze.width, freeze.height);
+      freeze.hidden = false;
+    }
     video.pause();
     if (socket || clipStart === null) stop();
     scrubbing = true;
@@ -338,12 +385,6 @@ function seek(time, hold = false) {
   if (!hold) pending = setTimeout(commitSeek, 500);
 }
 preview.addEventListener("load", () => { if (scrubbing) preview.hidden = false; });
-preview.addEventListener("error", () => {
-  preview.hidden = true;
-  if (scrubbing && preview.getAttribute("src")?.startsWith("/kiosk/api/camera-preview-frame/")) {
-    preview.src = "/kiosk/api/recording-preview/" + encodeURIComponent(cameras[selected]) + "?at=" + target;
-  }
-});
 function back() {
   if (panMode) setPanMode(false);
   const at = timestamp();
@@ -430,6 +471,7 @@ video.addEventListener("waiting", () => {
 });
 for (const name of ["playing", "pause", "seeking", "emptied"]) video.addEventListener(name, () => clearTimeout(stalled));
 
+video.addEventListener("seeked", () => { if (!scrubbing) { hidePreview(); status(""); } });
 video.addEventListener("loadeddata", () => { if (!scrubbing) hidePreview(); status(""); report(target === null ? "live_started" : "history_started"); });
 video.addEventListener("error", () => { if (video.getAttribute("src")) { report("video_decode_failed"); status("Video unavailable for this camera and time."); } });
 video.addEventListener("ended", () => { if (clipEnd > clipStart && clipEnd < now()-10) recording(clipEnd); });
@@ -459,7 +501,7 @@ window.addEventListener("family-hq-deck-camera-control", event => {
     event.preventDefault(); return;
   }
   if (action.startsWith("scrub")) {
-    seek((timestamp() ?? now()-10) + (action === "scrubleft" ? -1 : 1) * (1 + 12 * strength));
+    seek((timestamp() ?? now()-10) + (action === "scrubleft" ? -1 : 1) * (1 + 59 * Math.min(1, Math.max(0, strength)) ** 2));
     event.preventDefault(); return;
   }
   if (!$("player").hidden && action.startsWith("scroll")) {
@@ -504,7 +546,12 @@ function snapshots() {
   if (!grid.hidden && !document.hidden) grid.querySelectorAll("img").forEach(img => {
     const source = target === null ? img.dataset.base + "?height=360&refresh=" + Date.now()
       : "/kiosk/api/recording-preview/" + img.dataset.camera + "?at=" + target;
-    if (img.getAttribute("src") !== source) img.src = source;
+    if (img.dataset.pending || img.getAttribute("src") === source) return;
+    img.dataset.pending = source;
+    const next = new Image();
+    next.onload = () => { img.src = source; delete img.dataset.pending; };
+    next.onerror = () => { delete img.dataset.pending; };
+    next.src = source;
   });
 }
 function renderGrid(focus = false) {
@@ -583,6 +630,8 @@ async function activity() {
       if (item.at < end-1800 || item.at > end) continue;
       const mark = document.createElement("span");
       mark.dataset.detection = String(item.detection);
+      mark.dataset.motion = String(item.motion > 0);
+      mark.style.setProperty("--motion-width", Math.min(54, 10 + Math.log2(1 + item.motion) * 5) + "px");
       mark.style.top = (end-item.at)/18 + "%";
       mark.title = (item.detection ? "Detection " : "Motion ") + timeLabel(item.at);
       panel.append(mark);
