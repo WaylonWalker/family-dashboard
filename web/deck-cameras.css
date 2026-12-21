@@ -46,3 +46,14 @@ main{grid-template-rows:auto minmax(0,1fr) auto auto auto}
 #transport button,#transport select,header button{border:1px solid #506b59;background:#223329;border-radius:7px;padding:.4rem .65rem}
 #transport button[aria-pressed=true]{background:#b4d28d;color:#18251a}
 #transport button:focus-visible,#transport select:focus-visible{outline-offset:2px}
+
+main{grid-template-rows:auto minmax(0,1fr) auto auto}
+#player{grid-template-columns:minmax(0,1fr) 108px}
+#activity{position:relative;display:block;overflow:hidden;touch-action:none;cursor:ns-resize;background:#1a2521;border:1px solid #536958;border-radius:6px;font:11px ui-monospace,monospace}
+#activity[data-active=true]{border-color:#b4d28d}
+#timeline-scale,#timeline-marks{position:absolute;inset:0;pointer-events:none}
+#timeline-scale span,#timeline-marks span,#timeline-cursor{position:absolute}
+#timeline-scale span{left:0;right:0;border-top:1px solid #536958;color:#c3cabd;padding:2px 4px}
+#timeline-marks span{right:5px;width:15px;height:2px;background:#efd18a}
+#timeline-marks span[data-detection=true]{width:31px;height:4px;background:#ff9b75}
+#timeline-cursor{right:0;background:#b4d28d;color:#131917;padding:2px 4px;border-radius:3px;pointer-events:none}

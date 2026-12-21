@@ -1,6 +1,6 @@
 "use strict";
 const $ = id => document.getElementById(id);
-const video = $("video"), grid = $("grid"), timeline = $("timeline");
+const video = $("video"), grid = $("grid"), timeline = $("activity");
 const cameras = [];
 let selected = 0, target = null, paused = false, socket, mediaURL, request, pending, generation = 0;
 let clipStart = null, clipEnd = null;
@@ -98,9 +98,7 @@ function paint() {
   speed.disabled = time === null;
   $("position").textContent = ($("player").hidden ? "Grid" : cameras[selected]) + (paused && time !== null ? " · PAUSED" : "") + (time === null
     ? " · LIVE" : " · " + new Date(time * 1000).toLocaleString() + " · " + Math.ceil(behind / 60) + " min behind");
-  timeline.max = now() - 10;
-  timeline.min = now() - 86400;
-  if (!timeline.matches(":active")) timeline.value = time ?? timeline.max;
+  paintTimeline(time ?? now()-10);
 }
 function stop() {
   generation++;
@@ -190,12 +188,6 @@ async function requestPreview(at) {
     if (previewIndexes.size >= 12) previewIndexes.delete(previewIndexes.keys().next().value);
     previewIndexes.set(key, entry);
   }
-  const items = await entry.index;
-  if (!scrubbing || id !== previewSerial) return;
-  const item = items.find(x => x.start <= at && at < x.end);
-  if (!item) {
-    prepared.hidden = true;
-    preparedTarget = undefined;
     if (at >= Date.now() / 1000 - 7200) {
       if (!entry.frames || entry.framesUntil < Date.now()) {
         entry.framesUntil = Date.now() + 15000;
@@ -213,11 +205,19 @@ async function requestPreview(at) {
         }
       }
       if (closest) {
+        preparedTarget = undefined;
+        prepared.hidden = true;
         const src = "/kiosk/api/camera-preview-frame/" + camera + "/" + closest;
         if (preview.getAttribute("src") !== src) preview.src = src;
         return;
       }
     }
+  const items = await entry.index;
+  if (!scrubbing || id !== previewSerial) return;
+  const item = items.find(x => x.start <= at && at < x.end);
+  if (!item) {
+    prepared.hidden = true;
+    preparedTarget = undefined;
     preview.src = "/kiosk/api/recording-preview/" + camera + "?at=" + at;
     return;
   }
@@ -312,7 +312,7 @@ function select(index) {
   paint();
   activity();
 }
-function seek(time) {
+function seek(time, hold = false) {
   if ($("player").hidden) {
     target = Math.max(now()-86400, Math.min(now()-10, Math.round(time)));
     paint();
@@ -329,13 +329,13 @@ function seek(time) {
   clearTimeout(pending);
   target = Math.max(now()-86400, Math.min(now()-10, Math.round(time)));
   const clock = performance.now();
-  if (!previewAt || clock - previewAt >= 180) {
+  if (!previewAt || clock - previewAt >= 70) {
     previewAt = clock;
     requestPreview(target);
   }
   status("Previewing selected time…");
   paint();
-  pending = setTimeout(() => recording(target, false, true), 500);
+  if (!hold) pending = setTimeout(commitSeek, 500);
 }
 preview.addEventListener("load", () => { if (scrubbing) preview.hidden = false; });
 preview.addEventListener("error", () => {
@@ -370,7 +370,59 @@ $("pause").onclick = toggle;
 $("live").onclick = () => { paused = false; if ($("player").hidden) { target=null; stop(); renderGrid(); } else live(); paint(); };
 $("review").onclick = () => seek((timestamp() ?? now()) - 60);
 $("back").onclick = back;
-timeline.oninput = () => seek(Number(timeline.value));
+const modes = ["Navigation", "Pan / zoom", "Timeline"];
+let mode = 0, timelineEnd = 0, draggingTimeline = false;
+const timeLabel = at => new Date(at * 1000).toLocaleTimeString([], {hour:"numeric", minute:"2-digit", second:"2-digit"});
+function commitSeek() {
+  if (scrubbing) recording(target, false, true);
+}
+function cycleMode() {
+  if ($("player").hidden) return;
+  commitSeek();
+  mode = (mode + 1) % modes.length;
+  $("camera-mode").textContent = modes[mode];
+  timeline.dataset.active = String(mode === 2);
+  video.focus();
+  paint();
+}
+$("camera-mode").onclick = cycleMode;
+function paintTimeline(at) {
+  $("camera-mode").disabled = $("player").hidden;
+  $("camera-hint").textContent = $("player").hidden ? "Y Layout · LB / RB Page" : [
+    "Select Mode · ← / → Camera · A Play / pause",
+    "Select Mode · D-pad Pan · Right stick ↑ / ↓ Zoom",
+    "Select Mode · ↑ / ↓ 5 seconds · ← / → 1 minute · A Play here"
+  ][mode];
+  if ($("player").hidden) return;
+  if (!timelineEnd || at > timelineEnd || at < timelineEnd-1800) {
+    timelineEnd = Math.min(now(), at + 900);
+    const scale = $("timeline-scale");
+    scale.replaceChildren();
+    for (let tick = Math.floor(timelineEnd/300)*300; tick > timelineEnd-1800; tick -= 300) {
+      const label = document.createElement("span");
+      label.style.top = (timelineEnd-tick)/18 + "%";
+      label.textContent = new Date(tick * 1000).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"});
+      scale.append(label);
+    }
+    activity();
+  }
+  const cursor = $("timeline-cursor");
+  cursor.style.top = Math.min(98, (timelineEnd-at)/18) + "%";
+  cursor.textContent = timeLabel(at);
+}
+function scrubPointer(event) {
+  const bounds = timeline.getBoundingClientRect();
+  seek(timelineEnd - 1800 * Math.max(0, Math.min(1, (event.clientY-bounds.top)/bounds.height)), true);
+}
+timeline.onpointerdown = event => {
+  if (event.button !== 0) return;
+  draggingTimeline = true;
+  timeline.setPointerCapture(event.pointerId);
+  scrubPointer(event);
+};
+timeline.onpointermove = event => { if (draggingTimeline) scrubPointer(event); };
+timeline.onlostpointercapture = () => { draggingTimeline = false; commitSeek(); };
+
 let stalled;
 video.addEventListener("waiting", () => {
   clearTimeout(stalled);
@@ -383,6 +435,25 @@ video.addEventListener("error", () => { if (video.getAttribute("src")) { report(
 video.addEventListener("ended", () => { if (clipEnd > clipStart && clipEnd < now()-10) recording(clipEnd); });
 window.addEventListener("family-hq-deck-camera-control", event => {
   const { action, strength } = event.detail;
+  if (!$("player").hidden) {
+    const vertical = action === "up" || action === "down";
+    const horizontal = action === "left" || action === "right";
+    const direction = action === "up" || action === "left" ? 1 : -1;
+    if (action === "keyboard") cycleMode();
+    else if (mode === 2 && (vertical || horizontal)) seek((timestamp() ?? now()-10) + direction * (vertical ? 5 : 60), true);
+    else if (mode === 2 && action === "activate" && scrubbing) { commitSeek(); event.preventDefault(); }
+    else if (mode === 1 && (vertical || horizontal)) {
+      if (zoom === 1) zoomBy(.5);
+      if (horizontal) panX = Math.max(-view.clientWidth*(zoom-1)/2, Math.min(view.clientWidth*(zoom-1)/2, panX-direction*18));
+      else panY = Math.max(-view.clientHeight*(zoom-1)/2, Math.min(view.clientHeight*(zoom-1)/2, panY-direction*18));
+      framing();
+    }
+    if (action === "keyboard" || ((mode === 1 || mode === 2) && (vertical || horizontal)) ||
+        (mode === 2 && action === "activate" && event.defaultPrevented)) {
+      event.preventDefault();
+      return;
+    }
+  }
   if (action === "mute") {
     cycleLayout();
     event.preventDefault(); return;
@@ -495,11 +566,13 @@ setInterval(paint, 1000);
 let activityKey;
 async function activity() {
   if (!cameras.length) return;
-  const at = timestamp() ?? now();
-  const key = cameras[selected] + ":" + Math.floor(at/300);
+  if ($("player").hidden || !timelineEnd) return;
+  const end = timelineEnd;
+  const at = end-900;
+  const key = cameras[selected] + ":" + end;
   if (key === activityKey) return;
   activityKey = key;
-  const panel = $("activity");
+  const panel = $("timeline-marks");
   panel.replaceChildren();
   try {
     const response = await fetch("/kiosk/api/camera-activity/" + encodeURIComponent(cameras[selected]) + "?at=" + at);
@@ -507,11 +580,12 @@ async function activity() {
     const items = await response.json();
     if (key !== activityKey) return;
     for (const item of items) {
-      const button = document.createElement("button");
-      button.dataset.detection = String(item.detection);
-      button.textContent = (item.detection ? "Detection " : "Motion ") + new Date(item.at*1000).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"});
-      button.onclick = () => seek(item.at);
-      panel.append(button);
+      if (item.at < end-1800 || item.at > end) continue;
+      const mark = document.createElement("span");
+      mark.dataset.detection = String(item.detection);
+      mark.style.top = (end-item.at)/18 + "%";
+      mark.title = (item.detection ? "Detection " : "Motion ") + timeLabel(item.at);
+      panel.append(mark);
     }
   } catch { if (key === activityKey) panel.textContent = "Activity unavailable"; }
 }
