@@ -435,7 +435,7 @@ $("live").onclick = () => { paused = gridPaused = false; if ($("player").hidden)
 $("review").onclick = () => seek((timestamp() ?? now()) - 60);
 $("back").onclick = back;
 const modes = ["Navigation", "Pan / zoom", "Timeline"];
-let mode = 0, timelineEnd = 0, draggingTimeline = false, browsingTimeline = false, wheelTimer;
+let mode = 0, timelineEnd = 0, draggingTimeline = false, browsingTimeline = false;
 const timeLabel = at => new Date(at * 1000).toLocaleTimeString([], {hour:"numeric", minute:"2-digit", second:"2-digit"});
 function commitSeek() {
   if (scrubbing) recording(target, false, true);
@@ -459,10 +459,10 @@ function toggleTimeline() {
 }
 $("timeline-toggle").onclick = toggleTimeline;
 function paintTimeline(at) {
-  $("camera-hint").textContent = $("player").hidden ? (mode === 2 ? "Select Mode · D-pad Scrub · R3 Timeline" : "Select Mode · Y Layout · LB / RB Page") : [
-    "Select Mode · ← / → Camera · A Play / pause",
-    "Select Mode · D-pad Pan · Right stick ↑ / ↓ Zoom",
-    "Select Mode · ↑ / ↓ 5 seconds · ← / → 1 minute · A Play here"
+  $("camera-hint").textContent = $("player").hidden ? (mode === 2 ? "Select / V Mode · D-pad Scrub · R3 Timeline" : "Select / V Mode · Y Layout · LB / RB Page") : [
+    "Select / V Mode · ← / → Camera · A Play / pause",
+    "Select / V Mode · D-pad Pan · Right stick ↑ / ↓ Zoom",
+    "Select / V Mode · ↑ / ↓ 5 seconds · ← / → 1 minute · A Play here"
   ][mode];
   if (timeline.hidden) return;
   const end = browsingTimeline ? timelineEnd : Math.min(Math.ceil(now()/300)*300, Math.ceil((at + 900)/300)*300);
@@ -502,9 +502,7 @@ timeline.addEventListener("wheel", event => {
   timelineEnd = Math.max(now()-historySeconds+1800, Math.min(Math.ceil(now()/300)*300,
     timelineEnd - Math.sign(event.deltaY) * (event.shiftKey ? 1800 : 300)));
   paint();
-  clearTimeout(activityTimer);
-  clearTimeout(wheelTimer);
-  wheelTimer = setTimeout(activity, 160);
+
 }, {passive:false});
 timeline.onlostpointercapture = () => { draggingTimeline = false; commitSeek(); };
 

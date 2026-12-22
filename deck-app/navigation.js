@@ -371,6 +371,7 @@
     summary.textContent = "Changelog";
     changelog.append(summary);
     const releases = [
+      ["0.1.11", "DualSense positions, vim-style navigation and a single visible app window."],
       ["0.1.10", "Named sensor alerts on Deck home and Background TV."],
       ["0.1.9", "Trackpad pan, camera cycling, and quick menu with alerts, events and exit."],
       ["0.1.8", "Camera activity, history grids, shared sidebar, zoom, and playback speed."],
@@ -446,6 +447,9 @@
     else if (event.key === "F3") name = "panel";
     else if (event.key === "MediaPlayPause" || (tv && (event.key === "Enter" || event.key === " ") && !menu && !keyboard && !tvPanel())) name = "playpause";
     else if (tv && event.key.toLowerCase() === "m") name = "mute";
+    else if (!keyboard && !textInput(current) && ["h","j","k","l"].includes(event.key))
+      name = {h:"left", j:"down", k:"up", l:"right"}[event.key];
+    else if (window.__familyHQDeckCameras && !keyboard && !menu && !tvPanel() && !textInput(current) && event.key === "v") name = "keyboard";
     else if (event.key.startsWith("Arrow") && (keyboard ||
       !current?.matches("input, textarea, select, [contenteditable=true]"))) name = event.key.slice(5).toLowerCase();
     else if (keyboard && event.key === "Tab") name = event.shiftKey ? "previous" : "next";
