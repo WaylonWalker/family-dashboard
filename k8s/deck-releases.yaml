@@ -23,7 +23,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: releases
-          image: registry.wayl.one/family-deck-releases:0.1.10@sha256:367ce9308d4d9a99d3ac4804b51337b0174c5087030af345fb7c2be033cea58f
+          image: registry.wayl.one/family-deck-releases:0.1.11@sha256:2cd32601038a3aa5f656adcd835274eea3c5cbdc8b7872d22fe3c518c6117a68
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
