@@ -108,7 +108,7 @@ function paint() {
   const isPaused = grid.hidden ? paused : gridPaused;
   $("pause").textContent = isPaused ? "▶" : "Ⅱ";
   $("pause").setAttribute("aria-label", isPaused ? "Play" : "Pause");
-  $("position").textContent = ($("player").hidden ? "Grid" : cameras[selected]) + (paused && time !== null ? " · PAUSED" : "") + (time === null
+  $("position").textContent = ($("player").hidden ? "Grid" : cameras[selected]) + (isPaused ? " · PAUSED" : "") + (time === null
     ? " · LIVE" : " · " + new Date(time * 1000).toLocaleString() + " · " + Math.ceil(behind / 60) + " min behind");
   paintTimeline(time ?? now()-10);
 }
@@ -369,6 +369,7 @@ function select(index) {
   activity();
 }
 function seek(time, hold = false) {
+  browsingTimeline = false;
   if ($("player").hidden) {
     target = Math.max(now()-historySeconds, Math.min(now()-10, Math.round(time)));
     paint();
@@ -430,23 +431,23 @@ function toggle() {
 $("previous").onclick = () => select(selected-1);
 $("next").onclick = () => select(selected+1);
 $("pause").onclick = toggle;
-$("live").onclick = () => { paused = false; if ($("player").hidden) { target=null; stop(); renderGrid(); } else live(); paint(); };
+$("live").onclick = () => { paused = gridPaused = false; if ($("player").hidden) { target=null; stop(); renderGrid(); } else live(); paint(); };
 $("review").onclick = () => seek((timestamp() ?? now()) - 60);
 $("back").onclick = back;
 const modes = ["Navigation", "Pan / zoom", "Timeline"];
-let mode = 0, timelineEnd = 0, draggingTimeline = false;
+let mode = 0, timelineEnd = 0, draggingTimeline = false, browsingTimeline = false, wheelTimer;
 const timeLabel = at => new Date(at * 1000).toLocaleTimeString([], {hour:"numeric", minute:"2-digit", second:"2-digit"});
 function commitSeek() {
   if (scrubbing) recording(target, false, true);
 }
 function cycleMode() {
-  if ($("player").hidden) return;
   commitSeek();
   lastPointer = null;
-  mode = (mode + 1) % modes.length;
+  mode = grid.hidden ? (mode + 1) % modes.length : mode === 2 ? 0 : 2;
   $("camera-mode").textContent = modes[mode];
   timeline.dataset.active = String(mode === 2);
-  video.focus();
+  if (grid.hidden) video.focus();
+  else $("camera-mode").focus();
   paint();
 }
 $("camera-mode").onclick = cycleMode;
@@ -458,15 +459,16 @@ function toggleTimeline() {
 }
 $("timeline-toggle").onclick = toggleTimeline;
 function paintTimeline(at) {
-  $("camera-mode").disabled = $("player").hidden;
-  $("camera-hint").textContent = $("player").hidden ? "Y Layout · LB / RB Page" : [
+  $("camera-hint").textContent = $("player").hidden ? (mode === 2 ? "Select Mode · D-pad Scrub · R3 Timeline" : "Select Mode · Y Layout · LB / RB Page") : [
     "Select Mode · ← / → Camera · A Play / pause",
     "Select Mode · D-pad Pan · Right stick ↑ / ↓ Zoom",
     "Select Mode · ↑ / ↓ 5 seconds · ← / → 1 minute · A Play here"
   ][mode];
   if (timeline.hidden) return;
-  if (!timelineEnd || at > timelineEnd || at < timelineEnd-1800) {
-    timelineEnd = Math.min(Math.ceil(now()/300)*300, Math.ceil((at + 900)/300)*300);
+  const end = browsingTimeline ? timelineEnd : Math.min(Math.ceil(now()/300)*300, Math.ceil((at + 900)/300)*300);
+  if (timeline.dataset.end !== String(end) && (browsingTimeline || !timelineEnd || at > timelineEnd || at < timelineEnd-1800)) {
+    timelineEnd = end;
+    timeline.dataset.end = String(end);
     const scale = $("timeline-scale");
     scale.replaceChildren();
     for (let tick = Math.floor(timelineEnd/300)*300; tick > timelineEnd-1800; tick -= 300) {
@@ -478,6 +480,7 @@ function paintTimeline(at) {
     scheduleActivity();
   }
   const cursor = $("timeline-cursor");
+  cursor.hidden = at > timelineEnd || at < timelineEnd-1800;
   cursor.style.top = Math.min(98, (timelineEnd-at)/18) + "%";
   cursor.textContent = timeLabel(at);
 }
@@ -495,7 +498,13 @@ timeline.onpointermove = event => { if (draggingTimeline) scrubPointer(event); }
 timeline.addEventListener("wheel", event => {
   if (!event.deltaY) return;
   event.preventDefault();
-  seek((timestamp() ?? now()-10) - Math.sign(event.deltaY) * (event.shiftKey ? 60 : 5));
+  browsingTimeline = true;
+  timelineEnd = Math.max(now()-historySeconds+1800, Math.min(Math.ceil(now()/300)*300,
+    timelineEnd - Math.sign(event.deltaY) * (event.shiftKey ? 1800 : 300)));
+  paint();
+  clearTimeout(activityTimer);
+  clearTimeout(wheelTimer);
+  wheelTimer = setTimeout(activity, 160);
 }, {passive:false});
 timeline.onlostpointercapture = () => { draggingTimeline = false; commitSeek(); };
 
@@ -520,20 +529,20 @@ window.addEventListener("family-hq-deck-camera-control", event => {
   if (action.startsWith("scrub")) {
     report(strength < .35 ? "input_trigger_light" : strength < .8 ? "input_trigger_medium" : "input_trigger_full");
   }
-  if (!$("player").hidden) {
+  {
     const vertical = action === "up" || action === "down";
     const horizontal = action === "left" || action === "right";
     const direction = action === "up" || action === "left" ? 1 : -1;
     if (action === "keyboard") cycleMode();
     else if (mode === 2 && (vertical || horizontal)) seek((timestamp() ?? now()-10) + direction * (vertical ? 5 : 60), true);
     else if (mode === 2 && action === "activate" && scrubbing) { commitSeek(); event.preventDefault(); }
-    else if (mode === 1 && (vertical || horizontal)) {
+    else if (grid.hidden && mode === 1 && (vertical || horizontal)) {
       if (zoom === 1) zoomBy(.5);
       if (horizontal) panX += direction * 18;
       else panY += direction * 18;
       framing();
     }
-    if (action === "keyboard" || ((mode === 1 || mode === 2) && (vertical || horizontal)) ||
+    if (action === "keyboard" || ((mode === 2 || (grid.hidden && mode === 1)) && (vertical || horizontal)) ||
         (mode === 2 && action === "activate" && event.defaultPrevented)) {
       event.preventDefault();
       return;
@@ -679,7 +688,7 @@ setInterval(paint, 1000);
 let activityKey, activityRequest, activityTimer;
 function scheduleActivity() {
   clearTimeout(activityTimer);
-  if (scrubbing) {
+  if (scrubbing || browsingTimeline) {
     activityRequest?.abort();
     activityTimer = setTimeout(activity, 180);
   } else activity();
