@@ -75,7 +75,7 @@ main{grid-template-rows:auto minmax(0,1fr) auto auto}
 #camera-alerts{display:none!important}
 #camera-status-alerts{color:#ffdc97;background:#34291c;border-left:3px solid #ffbd74;border-radius:4px;padding:4px 8px}
 
-body { background: url("/icons/screenprint-v1.png"), #131917; }
+header { background-image: url("/icons/screenprint-v1.png"); }
 header { padding: 2px 5px 5px; border-bottom: 1px solid #435748; }
 header h1 { font-size: clamp(1.05rem, 2.4vw, 1.65rem); letter-spacing: -.045em; }
 .camera-house-status {

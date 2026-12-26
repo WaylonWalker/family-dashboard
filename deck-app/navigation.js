@@ -313,17 +313,21 @@
     const dialog = document.createElement("dialog");
     dialog.setAttribute("aria-labelledby", "family-deck-menu-title");
     Object.assign(dialog.style, {
-      background: "#1c2821", color: "#f1f1e4", border: "1px solid #60745f",
-      borderRadius: "16px", padding: "24px", width: "min(80vw, 420px)",
+      background: "var(--deck-panel, var(--tv-surface, var(--surface, #24272c)))",
+      color: "var(--deck-ink, var(--tv-ink, var(--ink, #f2f3f5)))",
+      border: "1px solid var(--deck-line, var(--tv-line, var(--line, #51565f)))",
+      borderRadius: "12px", padding: "clamp(14px, 3vh, 24px)", width: "min(88vw, 416px)",
       maxHeight: "86vh", overflow: "auto", boxSizing: "border-box",
-      font: "18px system-ui", boxShadow: "0 0 0 100vmax #0009"
+      font: "16px/1.35 system-ui", boxShadow: "0 0 0 100vmax #0009"
     });
     const title = document.createElement("h2");
     title.id = "family-deck-menu-title";
     title.textContent = "Family HQ Deck";
+    Object.assign(title.style, { margin: 0, fontSize: "1.35em", letterSpacing: "-.03em" });
     dialog.append(title);
     const version = document.createElement("p");
     version.textContent = `Version ${window.__familyHQDeckVersion || document.querySelector("#version")?.textContent.replace(/^Version /, "") || "unavailable"}`;
+    Object.assign(version.style, { margin: "3px 0 12px", fontSize: ".8em", color: "var(--deck-muted, var(--tv-muted, var(--muted, #aeb4bd)))" });
     dialog.append(version);
     const brief = window.__familyHQDeckTVBrief;
     if (brief?.until > Date.now() && brief.alert) {
@@ -359,9 +363,10 @@
       button.type = "button";
       button.textContent = label;
       Object.assign(button.style, {
-        display: "block", width: "100%", minHeight: "48px", marginTop: "12px",
-        background: "#304136", color: "#f1f1e4", border: "1px solid #60745f",
-        borderRadius: "8px", padding: "8px", font: "inherit"
+        display: "block", width: "100%", minHeight: "42px", marginTop: "6px",
+        background: "var(--deck-raised, var(--tv-raised, var(--soft, #33373f)))",
+        color: "inherit", border: "1px solid var(--deck-line, var(--tv-line, var(--line, #51565f)))",
+        borderRadius: "7px", padding: "7px 12px", textAlign: "left", font: "inherit"
       });
       button.addEventListener("click", choose);
       if (label === exitLabel) button.addEventListener("blur", () => {
@@ -379,6 +384,7 @@
     const message = document.createElement("p");
     message.setAttribute("role", "status");
     message.textContent = updateStatus;
+    message.style.margin = "0";
     update.addEventListener("click", async () => {
       if (checkingUpdate) return;
       checkingUpdate = true;

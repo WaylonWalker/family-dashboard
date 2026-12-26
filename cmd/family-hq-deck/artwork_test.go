@@ -66,3 +66,24 @@ func TestSteamArtworkFillsMissingSlotsForManagedShortcut(t *testing.T) {
 		t.Fatal("accepted truncated Steam data")
 	}
 }
+
+func TestFamilyHQShortcutTargets(t *testing.T) {
+	launcher := "/home/deck/Family HQ/bin/family-hq-deck"
+	for _, tc := range []struct {
+		target  string
+		name    string
+		options string
+		want    bool
+	}{
+		{launcher, "Renamed shortcut", "", true},
+		{"/usr/bin/env", "Family HQ Deck", `FOO=bar "/home/deck/Family HQ/bin/family-hq-deck" launch-managed`, true},
+		{"/home/deck/.local/share/applications/com.waylonwalker.familyhqdeck.desktop", "Family HQ Deck", "", true},
+		{"/usr/bin/env", "Family HQ Deck", "", false},
+		{"/usr/bin/family-hq-deck", "Other program", "", false},
+	} {
+		shortcut := steamShortcut{executable: tc.target, name: tc.name, options: tc.options}
+		if familyHQShortcut(shortcut, launcher) != tc.want {
+			t.Errorf("shortcut match for %+v should be %t", tc, tc.want)
+		}
+	}
+}

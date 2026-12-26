@@ -37,7 +37,7 @@
 .device-search input{width:100%;min-width:0;border:0;outline:0;background:transparent;color:var(--ink);font-size:11px}
 .device-search input::placeholder{color:var(--muted)}
 .device-list{display:grid;gap:8px}
-.device-card{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:14px;min-height:88px;padding:13px 15px;border:1px solid var(--line);border-radius:14px;background-color:var(--surface);background-image:var(--grain-image);background-size:384px 384px;background-blend-mode:multiply;box-shadow:var(--shadow)}
+.device-card{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:14px;min-height:88px;padding:13px 15px;border:1px solid var(--line);border-radius:14px;background-color:var(--surface);box-shadow:var(--shadow)}
 html[data-texture="none"] .device-card{background-image:none}
 .device-icon{display:grid;width:44px;height:44px;place-items:center;border:1px solid var(--line);border-radius:13px;background:var(--soft);color:var(--accent)}
 .device-icon .icon{width:23px;height:23px}
@@ -111,6 +111,6 @@ html[data-texture="none"] .device-card{background-image:none}
   padding-inline-start: .55rem;
   overflow-wrap: anywhere;
 }
-html:not([data-texture="none"]) :is(.device-card, .appearance-panel, .device-empty) {
+html:not([data-texture="none"]) .devices-brand-mark {
   background-image: var(--grain-image);
 }

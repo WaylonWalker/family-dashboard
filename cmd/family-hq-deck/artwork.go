@@ -18,7 +18,9 @@ var deckArtwork embed.FS
 
 type steamShortcut struct {
 	id         uint32
+	name       string
 	executable string
+	options    string
 }
 
 func readSteamShortcuts(data []byte) ([]steamShortcut, error) {
@@ -72,8 +74,15 @@ func readSteamShortcuts(data []byte) ([]steamShortcut, error) {
 			if err != nil {
 				return nil, err
 			}
-			if depth == 2 && strings.EqualFold(key, "exe") {
-				current.executable = value
+			if depth == 2 {
+				switch strings.ToLower(key) {
+				case "appname":
+					current.name = value
+				case "exe":
+					current.executable = value
+				case "launchoptions":
+					current.options = value
+				}
 			}
 		case 2, 3, 4, 6:
 			var value uint32
@@ -141,6 +150,31 @@ func copySteamArtwork(grid string, id uint32) error {
 	return nil
 }
 
+func familyHQShortcut(shortcut steamShortcut, launcher string) bool {
+	target := filepath.Clean(strings.Trim(strings.TrimSpace(shortcut.executable), `"`))
+	if target == launcher {
+		return true
+	}
+	if resolved, err := filepath.EvalSymlinks(target); err == nil && resolved == launcher {
+		return true
+	}
+	if !strings.EqualFold(strings.TrimSpace(shortcut.name), "Family HQ Deck") {
+		return false
+	}
+	switch strings.ToLower(filepath.Base(target)) {
+	case "com.waylonwalker.familyhqdeck.desktop", "family-hq-deck", "family-hq-deck.appimage":
+		return true
+	case "env", "bash", "sh":
+		// Steam may store the executable in LaunchOptions when a desktop
+		// entry is wrapped in env or a shell.
+		return shortcut.options == launcher ||
+			strings.Contains(" "+shortcut.options+" ", " "+launcher+" ") ||
+			strings.Contains(" "+shortcut.options+" ", ` "`+launcher+`" `)
+	default:
+		return false
+	}
+}
+
 func installSteamArtwork(userdata, launcher string) error {
 	accounts, err := os.ReadDir(userdata)
 	if errors.Is(err, os.ErrNotExist) {
@@ -190,8 +224,12 @@ func syncSteamArtwork(root string) {
 	launcher := filepath.Join(root, "bin", "family-hq-deck")
 	steamDirs := []string{
 		filepath.Join(home, ".steam", "steam"),
+		filepath.Join(home, ".steam", "root"),
 		filepath.Join(home, ".local", "share", "Steam"),
 		filepath.Join(home, ".var", "app", "com.valvesoftware.Steam", "data", "Steam"),
+	}
+	if data, err := defaultDataHome(); err == nil {
+		steamDirs = append(steamDirs, filepath.Join(data, "Steam"))
 	}
 	seen := make(map[string]bool)
 	for _, dir := range steamDirs {

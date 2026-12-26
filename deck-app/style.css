@@ -41,11 +41,13 @@ footer { display: flex; align-items: center; gap: .65rem; font-size: .85rem; }
   .modes small { display: none; }
 }
 
-body { background: url("screenprint-v1.png"), var(--deck-bg); }
-.banner { border-bottom-color: color-mix(in srgb, var(--deck-accent) 50%, var(--deck-line)); }
+
+.banner {
+  background-image: url("screenprint-v1.png");
+  border-bottom-color: color-mix(in srgb, var(--deck-accent) 50%, var(--deck-line));
+}
 h1, .modes span { letter-spacing: -.045em; }
 .modes button {
-  background-image: url("screenprint-v1.png");
   border-block-start: 3px solid color-mix(in srgb, var(--deck-accent) 68%, var(--deck-panel));
   box-shadow: inset 0 1px 0 color-mix(in srgb, var(--deck-ink) 12%, transparent);
 }
