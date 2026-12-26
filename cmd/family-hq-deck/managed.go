@@ -229,15 +229,14 @@ func writeDesktopEntry(desktopDir, root, launcher string) error {
 	}
 	contents := "[Desktop Entry]\nType=Application\nName=Family HQ Deck\nComment=Family HQ and Background TV\n" +
 		"Exec=" + executable + " launch-managed --dir " + location + "\n" +
-		"Icon=applications-multimedia\nTerminal=false\nCategories=AudioVideo;Utility;\n"
+		"Icon=" + strings.ReplaceAll(filepath.Join(root, "artwork", "icon.png"), "\\", "\\\\") + "\nTerminal=false\nCategories=AudioVideo;Utility;\n"
 	return atomicWrite(filepath.Join(desktopDir, "com.waylonwalker.familyhqdeck.desktop"), 0644, func(w io.Writer) error {
 		_, err := io.WriteString(w, contents)
 		return err
 	})
 }
 
-// Install only into user-writable XDG directories. No Steam files, shortcuts,
-// account registration or package manager operations are performed.
+// Install the desktop launcher and fill missing artwork for existing Steam shortcuts.
 func installManaged(ctx context.Context, client *http.Client, root, desktopDir, source string, config managedConfig, payload fs.FS) error {
 	root, err := filepath.Abs(root)
 	if err != nil {
@@ -293,7 +292,14 @@ func installManaged(ctx context.Context, client *http.Client, root, desktopDir, 
 	}); err != nil {
 		return err
 	}
-	return writeDesktopEntry(desktopDir, root, launcher)
+	if err := writeDesktopIcon(filepath.Join(root, "artwork", "icon.png")); err != nil {
+		return err
+	}
+	if err := writeDesktopEntry(desktopDir, root, launcher); err != nil {
+		return err
+	}
+	syncSteamArtwork(root)
+	return nil
 }
 
 // Startup never waits for the network. Apply an already staged package before
@@ -305,6 +311,7 @@ func launchManaged(root string, args []string) error {
 	if err != nil {
 		return err
 	}
+	syncSteamArtwork(root)
 	if _, err := applyStagedRelease(root, config); err != nil {
 		fmt.Fprintln(os.Stderr, "update deferred:", err)
 	}

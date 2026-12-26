@@ -12,7 +12,7 @@ cargo tauri build --manifest-path src-tauri/Cargo.toml
 just check
 ```
 
-The standalone bootstrap, desktop entry, signed release staging, atomic activation, explicit rollback and background update checks are implemented. A development AppImage/installer build is wired into CI. The production downloads use a dedicated static release container. User service, dock automation, and hotkeys are not implemented yet. Steam registration, Steamworks and Steam library modifications are deliberately out of scope. PlatGo's `dist-template/install` and `dist-template/update.sh` provide the reference flow: install under the user's home, stage and validate the new package, retain a backup during directory replacement, and restore it if activation fails. The Family HQ Go companion already verifies signed releases and stages authenticated downloads; those pieces should become the native installer's trust and staging boundary.
+The standalone bootstrap, desktop entry, signed release staging, atomic activation, explicit rollback and background update checks are implemented. A development AppImage/installer build is wired into CI. The production downloads use a dedicated static release container. User service, dock automation, and hotkeys are not implemented yet. The installer fills missing artwork for existing Steam shortcuts that use the companion. Steam shortcut creation remains in the Steam client. PlatGo's `dist-template/install` and `dist-template/update.sh` provide the reference flow: install under the user's home, stage and validate the new package, retain a backup during directory replacement, and restore it if activation fails. The Family HQ Go companion already verifies signed releases and stages authenticated downloads; those pieces should become the native installer's trust and staging boundary.
 
 ## Steam Deck validation still required
 
@@ -73,8 +73,14 @@ lock behavior on Deck before enabling any unattended remote activation.
 
 ## Downloadable standalone installer
 
-The installer is an ordinary Linux x86-64 executable, not a Steam app. It
-changes no Steam files, registers nothing with Valve, and does not use sudo.
+The installer is an ordinary Linux x86-64 executable that runs as your
+desktop user. It includes a desktop icon and Steam portrait, wide, hero and
+logo artwork for the Family HQ Deck shortcut. Existing custom artwork is kept.
+
+For Gaming Mode, add Family HQ Deck using Steam’s **Add a Non-Steam Game**.
+The installer and launcher fill missing images after Steam saves the shortcut.
+If a newly added shortcut still has blank art, exit Steam to save it, launch
+Family HQ Deck from the desktop once, then reopen Steam.
 Installation is offline-capable: the binary embeds an initial signed AppImage,
 trusted release key, HTTPS update URLs, and a separate small Go launcher.
 The initial installer itself must be obtained from a trusted distribution
