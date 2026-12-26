@@ -1,10 +1,11 @@
 /* Cache versioned public assets locally for kiosk displays; never cache private HTML or API data. */
 (function () {
   'use strict';
-  var CACHE_NAME = 'family-hq-static-v17';
+  var CACHE_NAME = 'family-hq-static-v18';
   var CACHE_PREFIX = 'family-hq-static-';
   var ASSETS = [
-    '/style.css?v=58',
+    '/style.css?v=59',
+    '/icons/screenprint-v1.png',
     '/theme.js?v=4',
     '/app.js?v=48',
     '/icons/family-hq.svg',

@@ -422,6 +422,12 @@ type app struct {
 	approveDoneTpl    *template.Template
 	devicesTpl        *template.Template
 	frigateMu         sync.Mutex
+	frigateCameraMu   sync.Mutex
+	frigateCameras    map[string]frigateCamera
+	frigateCameraAt   time.Time
+	sensorStatusMu    sync.Mutex
+	sensorStatusAt    time.Time
+	sensorStatus      []string
 	frigateClients    map[chan frigateEvent]struct{}
 	frigateToken      string
 	controlToken      string
@@ -462,8 +468,11 @@ type frigateEvent struct {
 	PowerModeExpiresAt string  `json:"power_mode_expires_at,omitempty"`
 }
 
-type frigateConfig struct {
-	Cameras map[string]json.RawMessage `json:"cameras"`
+type frigateCamera struct {
+	Enabled *bool `json:"enabled"`
+	Live    struct {
+		Streams map[string]string `json:"streams"`
+	} `json:"live"`
 }
 
 func newApp(path string) (*app, error) {
@@ -1635,33 +1644,95 @@ func (a *app) publishDashboardRefresh() {
 	a.frigateMu.Unlock()
 }
 
-func (a *app) essentialsSensors(w http.ResponseWriter, r *http.Request) {
+func (a *app) requestSensorReadings(ctx context.Context) ([]byte, error) {
 	backendURL := strings.TrimRight(strings.TrimSpace(os.Getenv("SENSOR_BACKEND_URL")), "/")
-	if backendURL == "" || a.frigateToken == "" {
-		http.Error(w, "sensor service is not configured", http.StatusServiceUnavailable)
-		return
-	}
-	request, err := http.NewRequestWithContext(r.Context(), http.MethodGet, backendURL, nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, backendURL, nil)
 	if err != nil {
-		http.Error(w, "sensor service is unavailable", http.StatusBadGateway)
-		return
+		return nil, err
 	}
 	request.Header.Set("Authorization", "Bearer "+a.frigateToken)
-	response, err := (&http.Client{Timeout: 8 * time.Second}).Do(request)
+	response, err := (&http.Client{Timeout: 4 * time.Second}).Do(request)
 	if err != nil {
-		http.Error(w, "sensor service is unavailable", http.StatusBadGateway)
-		return
+		return nil, err
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("sensor service returned HTTP %d", response.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(response.Body, (1<<20)+1))
+	if len(data) > 1<<20 {
+		return nil, errors.New("sensor response exceeds 1 MiB")
+	}
+	return data, err
+}
+
+func (a *app) essentialsSensors(w http.ResponseWriter, r *http.Request) {
+	if strings.TrimSpace(os.Getenv("SENSOR_BACKEND_URL")) == "" || a.frigateToken == "" {
+		http.Error(w, "sensor service is not configured", http.StatusServiceUnavailable)
+		return
+	}
+	data, err := a.requestSensorReadings(r.Context())
+	if err != nil {
 		http.Error(w, "sensor service is unavailable", http.StatusBadGateway)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "private, no-store")
-	if _, err := io.Copy(w, io.LimitReader(response.Body, 1<<20)); err != nil {
-		log.Printf("copy sensor readings: %v", err)
+	_, _ = w.Write(data)
+}
+
+func (a *app) displaySensorReadings(ctx context.Context) []string {
+	if strings.TrimSpace(os.Getenv("SENSOR_BACKEND_URL")) == "" || a.frigateToken == "" {
+		return nil
 	}
+	a.sensorStatusMu.Lock()
+	defer a.sensorStatusMu.Unlock()
+	if time.Since(a.sensorStatusAt) < 30*time.Second {
+		return a.sensorStatus
+	}
+	a.sensorStatusAt = time.Now()
+	a.sensorStatus = nil
+	data, err := a.requestSensorReadings(ctx)
+	if err != nil {
+		return nil
+	}
+	var payload struct {
+		Readings []struct {
+			Kind         string   `json:"kind"`
+			TemperatureF *float64 `json:"temperature_f"`
+			Detected     *bool    `json:"detected"`
+			Online       *bool    `json:"online"`
+			Stale        bool     `json:"stale"`
+		} `json:"readings"`
+	}
+	if json.Unmarshal(data, &payload) != nil {
+		return nil
+	}
+	values := []string{"Freezer · Unknown", "Basement · Unknown"}
+	for _, reading := range payload.Readings {
+		value := "Unknown"
+		switch {
+		case reading.Stale:
+			value = "Stale"
+		case reading.Online != nil && !*reading.Online:
+			value = "Offline"
+		case reading.Kind == "temperature" && reading.TemperatureF != nil:
+			value = fmt.Sprintf("%.1f°F", *reading.TemperatureF)
+		case reading.Kind == "water" && reading.Detected != nil:
+			value = "Dry"
+			if *reading.Detected {
+				value = "Wet"
+			}
+		}
+		switch reading.Kind {
+		case "temperature":
+			values[0] = "Freezer · " + value
+		case "water":
+			values[1] = "Basement · " + value
+		}
+	}
+	a.sensorStatus = values
+	return values
 }
 
 func (a *app) frigateRequest(r *http.Request, endpoint string) (*http.Response, error) {
@@ -1676,32 +1747,81 @@ func (a *app) frigateRequest(r *http.Request, endpoint string) (*http.Response, 
 	return tracedRequest(r.Context(), "frigate.request", &http.Client{Timeout: 8 * time.Second}, request)
 }
 
-func (a *app) essentialsCameras(w http.ResponseWriter, r *http.Request) {
+// Stream mappings and enabled cameras change with Frigate configuration.
+func (a *app) configuredFrigateCameras(r *http.Request) (map[string]frigateCamera, error) {
+	a.frigateCameraMu.Lock()
+	defer a.frigateCameraMu.Unlock()
+	now := time.Now()
+	if a.frigateCameras != nil && now.Sub(a.frigateCameraAt) < time.Minute {
+		return a.frigateCameras, nil
+	}
 	response, err := a.frigateRequest(r, "/api/config")
+	if err != nil {
+		return nil, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("Frigate config returned HTTP %d", response.StatusCode)
+	}
+	var config struct {
+		Cameras map[string]frigateCamera `json:"cameras"`
+	}
+	if err := json.NewDecoder(io.LimitReader(response.Body, 2<<20)).Decode(&config); err != nil {
+		return nil, err
+	}
+	if config.Cameras == nil {
+		return nil, errors.New("Frigate config has no camera list")
+	}
+	for name, camera := range config.Cameras {
+		if name == "" || strings.ContainsAny(name, "/\\") || (camera.Enabled != nil && !*camera.Enabled) {
+			delete(config.Cameras, name)
+		}
+	}
+	a.frigateCameras = config.Cameras
+	a.frigateCameraAt = time.Now()
+	return config.Cameras, nil
+}
+
+func (a *app) essentialsCameras(w http.ResponseWriter, r *http.Request) {
+	config, err := a.configuredFrigateCameras(r)
 	if err != nil {
 		http.Error(w, "Frigate camera list is unavailable", http.StatusBadGateway)
 		return
 	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		http.Error(w, "Frigate camera list is unavailable", http.StatusBadGateway)
-		return
-	}
-	var config frigateConfig
-	if err := json.NewDecoder(io.LimitReader(response.Body, 2<<20)).Decode(&config); err != nil {
-		http.Error(w, "Frigate camera list is invalid", http.StatusBadGateway)
-		return
-	}
-	cameras := make([]string, 0, len(config.Cameras))
-	for camera := range config.Cameras {
-		if camera != "" && !strings.ContainsAny(camera, "/\\") {
-			cameras = append(cameras, camera)
-		}
+	cameras := make([]string, 0, len(config))
+	for camera := range config {
+		cameras = append(cameras, camera)
 	}
 	sort.Strings(cameras)
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "private, no-store")
 	_ = json.NewEncoder(w).Encode(map[string][]string{"cameras": cameras})
+}
+
+func configuredLiveStream(camera string, streams map[string]string) string {
+	for label, source := range streams {
+		if strings.EqualFold(label, "main stream") && source != "" {
+			return source
+		}
+	}
+	for _, preferred := range []string{camera + "_main", camera} {
+		for _, source := range streams {
+			if source == preferred {
+				return source
+			}
+		}
+	}
+	labels := make([]string, 0, len(streams))
+	for label, source := range streams {
+		if source != "" {
+			labels = append(labels, label)
+		}
+	}
+	sort.Strings(labels)
+	if len(labels) > 0 {
+		return streams[labels[0]]
+	}
+	return ""
 }
 
 func (a *app) essentialsCameraSnapshot(w http.ResponseWriter, r *http.Request) {
@@ -1785,47 +1905,37 @@ func (a *app) essentialsCameraLive(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid camera", http.StatusBadRequest)
 		return
 	}
-	configResponse, err := a.frigateRequest(r, "/api/config")
+	config, err := a.configuredFrigateCameras(r)
 	if err != nil {
 		http.Error(w, "Frigate camera list is unavailable", http.StatusBadGateway)
 		return
 	}
-	defer configResponse.Body.Close()
-	if configResponse.StatusCode != http.StatusOK {
-		http.Error(w, "Frigate camera list is unavailable", http.StatusBadGateway)
-		return
-	}
-	var config frigateConfig
-	if err := json.NewDecoder(io.LimitReader(configResponse.Body, 2<<20)).Decode(&config); err != nil {
-		http.Error(w, "Frigate camera list is invalid", http.StatusBadGateway)
-		return
-	}
-	if _, ok := config.Cameras[camera]; !ok {
+	cameraConfig, ok := config[camera]
+	if !ok {
 		http.Error(w, "camera is not configured", http.StatusNotFound)
 		return
 	}
-	response, err := a.frigateRequest(r, "/api/go2rtc/streams")
-	if err != nil {
-		http.Error(w, "camera stream is unavailable", http.StatusBadGateway)
-		return
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		http.Error(w, "camera stream is unavailable", http.StatusBadGateway)
-		return
-	}
-	var streams map[string]json.RawMessage
-	if err := json.NewDecoder(io.LimitReader(response.Body, 2<<20)).Decode(&streams); err != nil {
-		http.Error(w, "camera streams are invalid", http.StatusBadGateway)
-		return
-	}
-	stream := camera
-	if _, ok := streams[stream]; !ok {
-		stream += "_main"
-	}
-	if _, ok := streams[stream]; !ok {
-		http.Error(w, "camera live stream is not configured", http.StatusNotFound)
-		return
+	stream := configuredLiveStream(camera, cameraConfig.Live.Streams)
+	if stream == "" {
+		response, err := a.frigateRequest(r, "/api/go2rtc/streams")
+		if err != nil {
+			http.Error(w, "camera stream is unavailable", http.StatusBadGateway)
+			return
+		}
+		defer response.Body.Close()
+		var streams map[string]json.RawMessage
+		if response.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(response.Body, 2<<20)).Decode(&streams) != nil {
+			http.Error(w, "camera streams are unavailable", http.StatusBadGateway)
+			return
+		}
+		stream = camera
+		if _, ok := streams[stream]; !ok {
+			stream += "_main"
+		}
+		if _, ok := streams[stream]; !ok {
+			http.Error(w, "camera live stream is not configured", http.StatusNotFound)
+			return
+		}
 	}
 
 	baseURL := strings.TrimRight(strings.TrimSpace(os.Getenv("FRIGATE_BASE_URL")), "/")
@@ -1974,16 +2084,57 @@ func recentPersonEvent(receivedAt, now time.Time) bool {
 	return !receivedAt.IsZero() && !now.Before(receivedAt) && now.Sub(receivedAt) <= personAlertLifetime
 }
 
-// deckStatus supplies only alert categories and times to a paired Deck.
-func (a *app) deckStatus(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "private, no-store")
-	securityHeaders(w)
-	if !a.frame(r) {
-		http.Error(w, "Pair Family HQ to receive display alerts", http.StatusForbidden)
-		return
+type displayStatus struct {
+	Sensor bool        `json:"sensor"`
+	Leave  int64       `json:"leave"`
+	Rail   displayRail `json:"rail"`
+}
+
+type displayRail struct {
+	Sensors      []string       `json:"sensors"`
+	DoorUntil    int64          `json:"doorUntil"`
+	Announcement string         `json:"announcement"`
+	Temp         string         `json:"temp,omitempty"`
+	Condition    string         `json:"condition,omitempty"`
+	Wear         string         `json:"wear,omitempty"`
+	Events       []sidebarEvent `json:"events,omitempty"`
+	Readings     []string       `json:"readings,omitempty"`
+}
+
+type sidebarEvent struct {
+	Title string `json:"title"`
+	Time  string `json:"time"`
+}
+
+func (a *app) displayAlerts(now time.Time) displayRail {
+	a.frigateMu.Lock()
+	sensors := make([]string, 0, len(a.frigateActive))
+	for _, event := range a.frigateActive {
+		label := strings.TrimSpace(event.Sensor)
+		if label == "" {
+			label = "Sensor"
+		}
+		switch event.Kind {
+		case "water":
+			label += " · Water detected"
+		case "temperature":
+			label += " · Temperature out of range"
+		}
+		sensors = append(sensors, label)
 	}
+	var doorUntil int64
+	if recentPersonEvent(a.lastPersonAt, now) {
+		doorUntil = a.lastPersonAt.Add(personAlertLifetime).UnixMilli()
+	}
+	announcement := a.announcement
+	a.frigateMu.Unlock()
+	sort.Strings(sensors)
+	return displayRail{Sensors: sensors, DoorUntil: doorUntil, Announcement: announcement}
+}
+
+func (a *app) buildDisplayStatus(ctx context.Context) displayStatus {
 	now := a.now()
-	page := a.pageContext(r.Context(), now)
+	page := a.pageContext(ctx, now)
 	var leave time.Time
 	addDeparture := func(raw string) {
 		t, err := time.Parse(time.RFC3339, raw)
@@ -2002,31 +2153,9 @@ func (a *app) deckStatus(w http.ResponseWriter, r *http.Request) {
 			addDeparture(card.PickupAt)
 		}
 	}
-	a.frigateMu.Lock()
-	sensors := make([]string, 0, len(a.frigateActive))
-	for _, event := range a.frigateActive {
-		label := strings.TrimSpace(event.Sensor)
-		if label == "" {
-			label = "Sensor"
-		}
-		switch event.Kind {
-		case "water":
-			label += " · Water detected"
-		case "temperature":
-			label += " · Temperature out of range"
-		}
-		sensors = append(sensors, label)
-	}
-	sensorWarning := len(sensors) > 0
-	a.frigateMu.Unlock()
-	sort.Strings(sensors)
 	var leaveAt int64
 	if !leave.IsZero() {
 		leaveAt = leave.UnixMilli()
-	}
-	type sidebarEvent struct {
-		Title string `json:"title"`
-		Time  string `json:"time"`
 	}
 	events := make([]sidebarEvent, 0, 12)
 	for _, event := range page.Events {
@@ -2041,17 +2170,40 @@ func (a *app) deckStatus(w http.ResponseWriter, r *http.Request) {
 		if event.AllDay {
 			clock = "All day"
 		}
-		events = append(events, sidebarEvent{Title: event.Title, Time: clock})
+		title := []rune(event.Title)
+		if len(title) > 160 {
+			title = append(title[:159], '…')
+		}
+		events = append(events, sidebarEvent{Title: string(title), Time: clock})
 		if len(events) == 12 {
 			break
 		}
 	}
-	rail, _ := json.Marshal(map[string]any{
-		"temp": page.Weather.Current.Temp, "condition": page.Weather.Current.Condition,
-		"wear": page.Weather.Current.Wear, "events": events, "sensors": sensors,
-	})
+	rail := a.displayAlerts(now)
+	rail.Temp, rail.Condition, rail.Wear = page.Weather.Current.Temp, page.Weather.Current.Condition, page.Weather.Current.Wear
+	rail.Events = events
+	rail.Readings = a.displaySensorReadings(ctx)
+	return displayStatus{Sensor: len(rail.Sensors) > 0, Leave: leaveAt, Rail: rail}
+}
+
+// deckStatus retains the HTML feed used by installed Deck releases.
+func (a *app) deckStatus(w http.ResponseWriter, r *http.Request) {
+	securityHeaders(w)
+	if !a.frame(r) {
+		http.Error(w, "Pair Family HQ to receive display alerts", http.StatusForbidden)
+		return
+	}
+	status := a.buildDisplayStatus(r.Context())
+	encoded, _ := json.Marshal(status.Rail)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = fmt.Fprintf(w, `<!doctype html><html lang="en"><title>Family HQ display alerts</title><body data-deck-status="1" data-sensor="%t" data-leave-at="%d" data-rail="%s"></body></html>`, sensorWarning, leaveAt, template.HTMLEscapeString(string(rail)))
+	_, _ = fmt.Fprintf(w, `<!doctype html><html lang="en"><title>Family HQ display alerts</title><body data-deck-status="1" data-sensor="%t" data-leave-at="%d" data-rail="%s"></body></html>`,
+		status.Sensor, status.Leave, template.HTMLEscapeString(string(encoded)))
+}
+
+func (a *app) displayStatusJSON(w http.ResponseWriter, r *http.Request) {
+	securityHeaders(w)
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(a.buildDisplayStatus(r.Context()))
 }
 
 func (a *app) routes() http.Handler {
@@ -2077,6 +2229,13 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("GET /api/essentials/cameras/{camera}/snapshot", a.requireDashboardReader(a.essentialsCameraSnapshot))
 	mux.HandleFunc("GET /api/essentials/cameras/{camera}/live", a.requireDashboardReader(a.essentialsCameraLive))
 	mux.HandleFunc("GET /kiosk/deck-status", a.deckStatus)
+	mux.HandleFunc("GET /api/display-status", a.requireDashboardReader(a.displayStatusJSON))
+	mux.HandleFunc("GET /kiosk/api/display-status", a.requireDashboardReader(a.displayStatusJSON))
+	displayStatusScript := func(w http.ResponseWriter, r *http.Request) {
+		serveDeckCameraAsset(w, "display-status.js", "text/javascript; charset=utf-8")
+	}
+	mux.HandleFunc("GET /display-status.js", displayStatusScript)
+	mux.HandleFunc("GET /kiosk/display-status.js", displayStatusScript)
 	mux.HandleFunc("GET /kiosk/deck-cameras", a.deckCameraPage)
 	mux.HandleFunc("POST /kiosk/api/deck-camera-telemetry", a.deckCameraTelemetry)
 	mux.HandleFunc("GET /kiosk/deck-cameras.js", func(w http.ResponseWriter, r *http.Request) {
@@ -2126,7 +2285,7 @@ func (a *app) routes() http.Handler {
 	})
 	mux.HandleFunc("GET /icons/{name}", func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("name")
-		if name != "family-hq-192.png" && name != "family-hq-512.png" && name != "family-hq-maskable-512.png" {
+		if name != "family-hq-192.png" && name != "family-hq-512.png" && name != "family-hq-maskable-512.png" && name != "screenprint-v1.png" {
 			http.NotFound(w, r)
 			return
 		}
@@ -2329,8 +2488,8 @@ func (a *app) publicHome(w http.ResponseWriter, r *http.Request) {
 <meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="Family HQ">
 <meta name="twitter:description" content="A calm, shared home for the family calendar, weather, and everyday tasks."><meta name="twitter:image" content="%s">
-%s<script src="/home.js?v=display-2" defer></script><style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#26352c;color:#f6f3e9;font:16px/1.5 system-ui,sans-serif}.card{width:min(720px,calc(100%% - 40px));padding:clamp(32px,8vw,76px);border:1px solid #536356;border-radius:28px;background:linear-gradient(145deg,#34473a,#293a30);box-shadow:0 28px 90px #1118}p{color:#c4d0bf;margin:0 0 12px}.eyebrow{text-transform:uppercase;letter-spacing:.16em;font-size:.75rem;color:#b8c58f}h1{font-size:clamp(3rem,10vw,6rem);line-height:.98;letter-spacing:-.06em;margin:0 0 24px}h1 span{color:#d4a86a}.copy{max-width:38rem;font-size:1.2rem;margin-bottom:20px}.session-status{min-height:1.5em;color:#d4a86a;font-size:.95rem}.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}.pill{display:inline-block;border:1px solid #829179;border-radius:999px;padding:10px 16px;color:#f6f3e9;text-decoration:none}.pill:hover{background:#536356}.pill.secondary{background:transparent}.pill[hidden]{display:none}</style></head>
-<body><main class="card"><p class="eyebrow">A little more in sync</p><h1>Family HQ<span>.</span></h1><p class="copy">Your family’s calendar, the weather, and everyday tasks together in one calm place.</p><p class="session-status" id="auth-status" aria-live="polite">Checking sign-in…</p><nav class="actions" aria-label="Family HQ options"><a class="pill" id="dashboard-link" href="/dashboard">Sign in to Family HQ</a><a class="pill secondary" href="/kiosk">Pair a display with your phone</a><a class="pill secondary" id="devices-link" href="/devices" hidden>Manage paired displays</a></nav></main></body></html>`, template.HTMLEscapeString(imageURL), template.HTMLEscapeString(imageURL), reloadScript)
+%s<script src="/home.js?v=display-2" defer></script><style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#26352c;color:#f6f3e9;font:16px/1.5 system-ui,sans-serif}.card{width:min(720px,calc(100%% - 40px));padding:clamp(32px,8vw,76px);border:1px solid #536356;border-radius:28px;background:url(/icons/screenprint-v1.png),linear-gradient(145deg,#34473a,#293a30);box-shadow:0 28px 90px #1118}p{color:#c4d0bf;margin:0 0 12px}.eyebrow{text-transform:uppercase;letter-spacing:.16em;font-size:.75rem;color:#b8c58f}h1{font-size:clamp(3rem,10vw,6rem);line-height:.98;letter-spacing:-.06em;margin:0 0 24px}h1 span{color:#d4a86a}.copy{max-width:38rem;font-size:1.2rem;margin-bottom:20px}.session-status{min-height:1.5em;color:#d4a86a;font-size:.95rem}.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}.pill{display:inline-block;border:1px solid #829179;border-radius:999px;padding:10px 16px;color:#f6f3e9;text-decoration:none}.pill:hover{background:#536356}.pill.secondary{background:transparent}.pill[hidden]{display:none}</style></head>
+<body><main class="card"><h1>Family HQ<span>.</span></h1><p class="copy">Your family’s calendar, the weather, and everyday tasks together in one calm place.</p><p class="session-status" id="auth-status" aria-live="polite">Checking sign-in…</p><nav class="actions" aria-label="Family HQ options"><a class="pill" id="dashboard-link" href="/dashboard">Sign in to Family HQ</a><a class="pill secondary" href="/kiosk">Pair a display with your phone</a><a class="pill secondary" id="devices-link" href="/devices" hidden>Manage paired displays</a></nav></main></body></html>`, template.HTMLEscapeString(imageURL), template.HTMLEscapeString(imageURL), reloadScript)
 }
 
 func (a *app) openGraphImage(w http.ResponseWriter, r *http.Request) {

@@ -407,6 +407,7 @@
     summary.textContent = "Changelog";
     changelog.append(summary);
     const releases = [
+      ["0.1.12", "Steam artwork, shared house alerts, and more consistent controller focus."],
       ["0.1.11", "DualSense positions, vim-style navigation and a single visible app window."],
       ["0.1.10", "Named sensor alerts on Deck home and Background TV."],
       ["0.1.9", "Trackpad pan, camera cycling, and quick menu with alerts, events and exit."],

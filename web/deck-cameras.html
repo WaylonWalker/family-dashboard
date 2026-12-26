@@ -6,8 +6,9 @@
 <link rel="stylesheet" href="/kiosk/deck-cameras.css">
 <script defer src="/kiosk/deck-hls-1.7.5.js"></script>
 <script defer src="/kiosk/deck-cameras.js"></script>
+<script defer src="/kiosk/display-status.js"></script>
 <main>
-<header><h1>Cameras</h1><time id="camera-clock"></time><span id="camera-alerts" aria-hidden="true" aria-live="polite" hidden></span><span id="camera-status-alerts" aria-live="polite" hidden></span><strong id="position">Live grid</strong><button id="layout">Layout: Quad</button></header>
+<header><h1>Cameras</h1><time id="camera-clock"></time><span id="camera-alerts" aria-hidden="true" hidden></span><div class="camera-house-status"><span data-display-readings hidden></span><span data-display-alerts aria-live="polite" hidden></span></div><strong id="position">Live grid</strong><button id="layout">Layout: Quad</button></header>
 <div id="camera-stage">
 <section id="grid" aria-label="Camera grid"></section>
 <section id="player" hidden aria-label="Selected camera">

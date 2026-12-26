@@ -61,6 +61,9 @@
     const now = Date.now();
     const messages = [];
     if (now < expires && snapshot.sensor) messages.push(...(snapshot.rail?.sensors?.length ? snapshot.rail.sensors : ["Sensor warning"]));
+    if (now < expires && snapshot.rail?.doorUntil > now) messages.push("Person at the door");
+    if (now < expires && snapshot.rail?.announcement) messages.push(snapshot.rail.announcement);
+    const readings = now < expires ? snapshot.rail?.readings || [] : [];
     if (now < expires && snapshot.leave > now - 60000 && snapshot.leave <= now + 20 * 60000) {
       const minutes = Math.ceil((snapshot.leave - now) / 60000);
       messages.push(minutes > 0 ? `Leave in ${minutes} min` : "Leave now");
@@ -68,11 +71,12 @@
     const rail = document.querySelector("#family-rail");
     const clocks = rail && location.hostname !== "tv.wayl.one" ? rail.querySelector(".family-rail-clock") : null;
     if (clocks) clocks.textContent = new Date(now).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"});
-    const headerAlerts = document.querySelector("#camera-alerts");
-    if (headerAlerts) {
-      const message = messages.join(" · ");
-      if (headerAlerts.textContent !== message) headerAlerts.textContent = message;
-      headerAlerts.hidden = !message;
+    const browserStatus = document.querySelector("[data-display-alerts]");
+    const dashboard = document.querySelector("#pane-sensor-alert");
+    const railReadings = rail && rail.querySelector("[data-family-readings]");
+    if (railReadings) {
+      railReadings.textContent = readings.join(" · ");
+      railReadings.hidden = !readings.length;
     }
     const railAlerts = document.querySelector("#family-rail-alerts");
     if (railAlerts) {
@@ -82,14 +86,20 @@
     }
     if (launcher) {
       strip = document.querySelector("#brief");
-    } else if (!headerAlerts && !strip && messages.length) {
+    } else if (!browserStatus && !dashboard && !strip && messages.length) {
       strip = document.createElement("aside");
       strip.setAttribute("aria-live", "polite");
       Object.assign(strip.style, {
         position: "fixed", zIndex: "2147483645", top: "1rem", right: "1rem", padding: ".4rem .75rem", borderRadius: "8px",
-        background: "var(--surface, #1c2821)", color: "var(--ink, #f1f1e4)", borderLeft: "3px solid #ffbd74", font: "600 15px system-ui", pointerEvents: "none"
+        background: "var(--surface, #1c2821)", color: "var(--ink, #f1f1e4)", borderLeft: "3px solid #ffbd74", maxWidth: "min(38rem, 80vw)", overflowWrap: "anywhere", font: "600 15px system-ui", pointerEvents: "none"
       });
       (document.fullscreenElement || document.body).append(strip);
+    }
+    const homeReadings = launcher && document.querySelector("#home-readings");
+    if (homeReadings) {
+      const text = readings.join("  ·  ");
+      if (homeReadings.textContent !== text) homeReadings.textContent = text;
+      homeReadings.hidden = !text;
     }
     if (strip) {
       const message = messages.join(" · ");
@@ -108,6 +118,9 @@
     }
     section.replaceChildren();
     if (!rail) return;
+    const readings = document.createElement("p");
+    readings.dataset.familyReadings = "";
+    section.append(readings);
     if (rail.temp || rail.condition || rail.wear) {
       const weather = document.createElement("strong");
       weather.textContent = "☀ " + [rail.temp, rail.condition].filter(Boolean).join(" · ");
@@ -136,6 +149,9 @@
   window.__familyHQDeckAlerts = value => {
     renderSchedule(value.rail);
     snapshot = value;
+    if (document.querySelector("[data-display-alerts]")) {
+      window.dispatchEvent(new CustomEvent("family-hq-display-status", { detail: value }));
+    }
     expires = Date.now() + 75000;
     draw();
   };

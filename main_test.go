@@ -34,7 +34,7 @@ func TestKioskShowsCompactPendingTravelStatusWithoutReviewQueue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(serviceWorker), "family-hq-static-v17") || !strings.Contains(string(serviceWorker), "/app.js?v=48") {
+	if !strings.Contains(string(serviceWorker), "family-hq-static-v18") || !strings.Contains(string(serviceWorker), "/app.js?v=48") {
 		t.Fatal("kiosk service worker is not primed with the current alert script")
 	}
 	if strings.Contains(kioskHTML, `id="travel-review"`) || strings.Contains(kioskHTML, "Travel decision needed") {
@@ -315,10 +315,7 @@ func TestEssentialsCameraLiveProxiesMSEStream(t *testing.T) {
 		switch r.URL.Path {
 		case "/api/config":
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"cameras":{"freezer":{},"front-door":{}}}`))
-		case "/api/go2rtc/streams":
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"freezer":{"producers":[{}]},"front-door_main":{"producers":[{}]}}`))
+			_, _ = w.Write([]byte(`{"cameras":{"freezer":{"enabled":false},"front-door":{"enabled":true,"live":{"streams":{"Sub Stream":"front-door_sub","Main Stream":"front-door_main"}}}}}`))
 		case "/live/mse/api/ws":
 			streamName <- r.URL.Query().Get("src")
 			conn, err := frigateUpgrader.Upgrade(w, r, nil)

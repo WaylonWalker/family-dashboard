@@ -40,3 +40,19 @@ footer { display: flex; align-items: center; gap: .65rem; font-size: .85rem; }
 @media (max-height: 375px) {
   .modes small { display: none; }
 }
+
+body { background: url("screenprint-v1.png"), var(--deck-bg); }
+.banner { border-bottom-color: color-mix(in srgb, var(--deck-accent) 50%, var(--deck-line)); }
+h1, .modes span { letter-spacing: -.045em; }
+.modes button {
+  background-image: url("screenprint-v1.png");
+  border-block-start: 3px solid color-mix(in srgb, var(--deck-accent) 68%, var(--deck-panel));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--deck-ink) 12%, transparent);
+}
+.modes button:focus-visible { background-color: var(--deck-raised); }
+#home-readings {
+  margin: 0;
+  color: var(--deck-muted);
+  font: clamp(.72rem, 2vh, .95rem) ui-monospace, monospace;
+}
+#brief { white-space: normal; overflow-wrap: anywhere; max-height: 4.5em; overflow-y: auto; }

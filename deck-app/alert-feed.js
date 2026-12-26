@@ -8,5 +8,5 @@ document.addEventListener("DOMContentLoaded", () => {
     rail: data.deckStatus === "1" && data.rail?.length <= 8192 ? data.rail : "{}"
   });
   location.assign(location.origin + "/__family_hq_deck_alerts?" + query);
-  setTimeout(() => location.reload(), 25000);
+  setTimeout(() => location.reload(), 15000);
 });

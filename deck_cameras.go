@@ -117,6 +117,10 @@ func (a *app) deckCameraPage(w http.ResponseWriter, r *http.Request) {
 func serveDeckCameraAsset(w http.ResponseWriter, name, mediaType string) {
 	securityHeaders(w)
 	w.Header().Set("Cache-Control", "private, no-store")
+	if name == "deck-cameras.html" {
+		csp := w.Header().Get("Content-Security-Policy")
+		w.Header().Set("Content-Security-Policy", strings.Replace(csp, "img-src 'self' data:", "img-src 'self' data: blob:", 1))
+	}
 	data, err := webFS.ReadFile("web/" + name)
 	if err != nil {
 		http.Error(w, "Camera monitor unavailable", http.StatusServiceUnavailable)

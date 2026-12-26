@@ -7,21 +7,25 @@
   <title>Paired displays · Family HQ</title>
   <link rel="icon" href="/favicon.ico" sizes="32x32" type="image/x-icon">
   <script src="/theme.js?v=4"></script>
-  <link rel="stylesheet" href="/style.css?v=40">
-  <link rel="stylesheet" href="/devices.css?v=3">
+  <link rel="stylesheet" href="/style.css?v=59">
+  <link rel="stylesheet" href="/devices.css?v=4">
   <script src="/devices.js?v=3" defer></script>
+  <script src="/display-status.js" defer></script>
 </head>
 <body>
   <main class="devices-shell">
     <nav class="devices-nav" aria-label="Family HQ navigation">
-      <a class="devices-brand" href="/dashboard" aria-label="Family HQ dashboard"><span class="devices-brand-mark"><svg class="icon" aria-hidden="true"><use href="#i-home"/></svg></span><span><strong>Family HQ<span class="brand-period">.</span></strong><small>Your family, in sync</small></span></a>
+      <a class="devices-brand" href="/dashboard" aria-label="Family HQ dashboard"><span class="devices-brand-mark"><svg class="icon" aria-hidden="true"><use href="#i-home"/></svg></span><span><strong>Family HQ<span class="brand-period">.</span></strong></span></a>
       <button class="appearance-toggle" id="open-appearance" type="button" aria-controls="appearance-panel" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg><span>Display settings</span></button>
     </nav>
+    <div class="device-house-status">
+      <span data-display-readings hidden></span>
+      <span data-display-alerts aria-live="polite" hidden></span>
+    </div>
     <section aria-labelledby="page-title">
       <header class="devices-heading">
         <div>
-          <p class="eyebrow">YOUR FAMILY DISPLAYS</p>
-          <h1 id="page-title">Screens around home.</h1>
+          <h1 id="page-title">Paired displays</h1>
           <p class="devices-heading-copy">See what’s connected and manage which displays can open your family dashboard.</p>
         </div>
         <div class="device-count" aria-label="{{.ActiveCount}} active displays"><strong>{{.ActiveCount}}</strong><span>Active</span></div>
@@ -59,7 +63,7 @@
 
   <div class="appearance-backdrop" id="appearance-backdrop" hidden></div>
   <aside class="appearance-panel" id="appearance-panel" aria-labelledby="appearance-title" aria-modal="true" role="dialog" hidden>
-    <div class="appearance-head"><div><p class="eyebrow">MAKE IT YOURS</p><h2 id="appearance-title">Display settings</h2></div><button type="button" id="close-appearance" class="icon-button" aria-label="Close display settings">×</button></div>
+    <div class="appearance-head"><div><h2 id="appearance-title">Display settings</h2></div><button type="button" id="close-appearance" class="icon-button" aria-label="Close display settings">×</button></div>
     <div class="appearance-controls">
       <label for="theme-select">Palette</label><select id="theme-select"><option value="auto">Automatic</option><option value="everforest-dark">Everforest dark</option><option value="everforest-light">Everforest light</option><option value="kanagawa-wave">Kanagawa wave</option><option value="kanagawa-lotus">Kanagawa lotus</option><option value="catppuccin-mocha">Catppuccin mocha</option><option value="catppuccin-latte">Catppuccin latte</option><option value="gruvbox-dark">Gruvbox dark</option><option value="gruvbox-light">Gruvbox light</option><option value="nord-dark">Nord dark</option><option value="nord-light">Nord light</option></select>
       <label for="texture-select">Surface texture</label><select id="texture-select"><option value="paper">Paper grain</option><option value="screenprint">Screenprint</option><option value="halftone">Halftone</option><option value="none">Clean / none</option></select>

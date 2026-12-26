@@ -89,3 +89,28 @@ html[data-texture="none"] .device-card{background-image:none}
 .visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 @media(max-width:620px){.devices-shell{padding:14px 14px 18px}.devices-nav{margin-bottom:23px}.devices-heading{align-items:flex-start}.devices-heading h1{font-size:clamp(32px,10vw,46px)}.devices-heading-copy{margin-top:8px;font-size:12px}.device-count{min-width:64px;min-height:62px;padding:6px}.device-count strong{font-size:21px}.device-count span{font-size:8px}.device-summary{gap:5px;margin-bottom:13px}.device-summary>div{min-height:40px;gap:5px;padding:7px}.device-summary>div>span:last-child{font-size:9px}.device-toolbar{align-items:stretch;flex-direction:column}.device-search{width:100%;height:39px}.device-filters{justify-content:space-between}.device-filters button{flex:1;justify-content:center;padding-inline:6px}.device-card{grid-template-columns:auto minmax(0,1fr);gap:9px 11px;min-height:0;padding:12px}.device-icon{width:39px;height:39px;border-radius:11px}.device-icon .icon{width:21px;height:21px}.device-title-row h2{font-size:15px}.device-meta{font-size:9px}.device-action{grid-column:1/-1;justify-content:stretch;padding-top:2px}.device-action form,.revoke-confirm{width:100%}.revoke-confirm summary{width:100%;min-height:38px}.revoke-confirm-panel{right:0;width:min(300px,100%)}.no-action{padding:5px 0}.devices-note{margin-top:14px}.appearance-panel{padding-top:max(20px,env(safe-area-inset-top))}}
 @media(prefers-reduced-motion:reduce){.appearance-panel,.appearance-backdrop{scroll-behavior:auto!important;transition:none!important}}
+
+.device-house-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .35rem .9rem;
+  color: var(--muted);
+  font-size: .84rem;
+}
+.device-house-status:has(span:not([hidden])) {
+  margin-bottom: 16px;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.device-house-status [data-display-alerts] {
+  color: var(--ink);
+  border-inline-start: 3px solid var(--accent);
+  padding-inline-start: .55rem;
+  overflow-wrap: anywhere;
+}
+html:not([data-texture="none"]) :is(.device-card, .appearance-panel, .device-empty) {
+  background-image: var(--grain-image);
+}

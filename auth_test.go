@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -349,5 +350,38 @@ func TestProductionRefusesUnauthenticatedStartup(t *testing.T) {
 	}
 	if err := a.validateProductionStart("127.0.0.1:8080"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDisplayStatusRequiresAccessAndIncludesHouseAlerts(t *testing.T) {
+	a := proxyApp(t)
+	now := time.Date(2026, time.December, 23, 10, 30, 0, 0, time.UTC)
+	a.now = func() time.Time { return now }
+	a.announcement = "Dinner is ready"
+	a.lastPersonAt = now.Add(-5 * time.Second)
+	a.frigateActive["water:basement"] = frigateEvent{Kind: "water", Sensor: "Basement"}
+	a.frigateToken = "test-token"
+	sensors := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"readings":[{"kind":"temperature","temperature_f":3.1},{"kind":"water","detected":true}]}`))
+	}))
+	defer sensors.Close()
+	t.Setenv("SENSOR_BACKEND_URL", sensors.URL)
+
+	const path = "/kiosk/api/display-status"
+	if code := served(a, httptest.NewRequest("GET", path, nil)).Code; code != http.StatusForbidden {
+		t.Fatalf("unauthenticated status response: %d", code)
+	}
+	_, token, err := a.devices.create("deck", "user", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest("GET", path, nil)
+	request.AddCookie(&http.Cookie{Name: deviceCookieName, Value: token})
+	response := served(a, request)
+	body := response.Body.String()
+	for _, expected := range []string{"Dinner is ready", "Water detected", "Freezer · 3.1°F", "Basement · Wet", strconv.FormatInt(now.Add(25*time.Second).UnixMilli(), 10)} {
+		if !strings.Contains(body, expected) {
+			t.Errorf("missing %q in %s", expected, body)
+		}
 	}
 }

@@ -610,21 +610,36 @@ async function gridPreview(camera, at) {
   }
   return closest ? "/kiosk/api/camera-preview-frame/" + camera + "/" + closest : fallback;
 }
+function releaseGridSnapshots() {
+  for (const img of grid.querySelectorAll("img")) {
+    if (img.src.startsWith("blob:")) URL.revokeObjectURL(img.src);
+  }
+}
+
 function snapshots(force = false) {
-  if ((force || !gridPaused) && !grid.hidden && !document.hidden) grid.querySelectorAll("img").forEach(async img => {
+  if ((!force && gridPaused) || grid.hidden || document.hidden) return;
+  grid.querySelectorAll("img").forEach(async (img, index) => {
     if (img.dataset.pending) return;
     const at = target;
+    const prominent = grid.dataset.layout === "single" || (index === 0 && grid.matches('[data-layout="stack"],[data-layout="filmstrip"]'));
     img.dataset.pending = "true";
-    const source = at === null ? img.dataset.base + "?height=360&refresh=" + Date.now()
-      : await gridPreview(img.dataset.camera, at);
-    if (!img.isConnected || grid.hidden || (at === null) !== (target === null) || img.getAttribute("src") === source) {
+    try {
+      const source = at === null ? img.dataset.base + "?height=" + (prominent ? 360 : 240) + "&quality=65"
+        : await gridPreview(img.dataset.camera, at);
+      if (!img.isConnected || grid.hidden || at !== target || (at !== null && img.dataset.displayed === source)) return;
+      const response = await fetch(source);
+      if (!response.ok) return;
+      const image = await response.blob();
+      if (!img.isConnected || grid.hidden || at !== target) return;
+      if (img.src.startsWith("blob:")) URL.revokeObjectURL(img.src);
+      img.src = URL.createObjectURL(image);
+      img.dataset.displayed = source;
+    } catch {
+      // Keep the previous frame when a camera is temporarily unavailable.
+    } finally {
       delete img.dataset.pending;
-      return;
+      if (img.isConnected && at !== target) snapshots(true);
     }
-    const next = new Image();
-    next.onload = () => { img.src = source; delete img.dataset.pending; };
-    next.onerror = () => { delete img.dataset.pending; };
-    next.src = source;
   });
 }
 function renderGrid(focus = false) {
@@ -637,6 +652,7 @@ function renderGrid(focus = false) {
   grid.toggleAttribute("data-many", visible.length > 1);
   $("layout").textContent = label + (cameras.length > count
     ? " · " + (Math.floor(start/count)+1) + "/" + Math.ceil(cameras.length/count) : "");
+  releaseGridSnapshots();
   grid.replaceChildren();
   visible.forEach(({camera,index}) => {
     const button = document.createElement("button"), image = document.createElement("img");
@@ -681,7 +697,9 @@ fetch("/kiosk/api/essentials/cameras").then(response => {
   if (!cameras.length) status("No cameras configured.");
   renderGrid(true);
 }).catch(error => status(error.message));
-setInterval(snapshots, 4000);
+setInterval(snapshots, 8000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) snapshots(); });
+window.addEventListener("pagehide", releaseGridSnapshots);
 setInterval(paint, 1000);
 let activityKey, activityRequest, activityTimer;
 function scheduleActivity() {
@@ -726,20 +744,3 @@ async function activity() {
     if (!request.signal.aborted) panel.textContent = "Activity unavailable";
   }
 }
-
-async function refreshCameraAlerts() {
-  try {
-    const response = await fetch("/kiosk/deck-status");
-    if (!response.ok) return;
-    const data = new DOMParser().parseFromString(await response.text(), "text/html").body.dataset;
-    const sensors = JSON.parse(data.rail || "{}").sensors || [];
-    const minutes = Math.ceil((Number(data.leaveAt) - Date.now()) / 60000);
-    if (minutes >= 0 && minutes <= 20) sensors.push(minutes ? "Departure · " + minutes + " min" : "Departure · Leave now");
-    const available = $("camera-status-alerts");
-    const message = sensors.join(" · ");
-    if (available.textContent !== message) available.textContent = message;
-    available.hidden = !message;
-  } catch { /* Keep the last status when the network is temporarily unavailable. */ }
-}
-refreshCameraAlerts();
-setInterval(refreshCameraAlerts, 25000);
