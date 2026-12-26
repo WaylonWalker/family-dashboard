@@ -463,6 +463,13 @@
       active()?.closest("header,#transport");
     if (camera && !menu && !keyboard && !dialog && !panel && !movingInControls &&
         !window.dispatchEvent(new CustomEvent("family-hq-deck-camera-control", { cancelable: true, detail: { action: name, strength } }))) return;
+    if (tv && !fromKeyboard && !menu && !keyboard && !panel) {
+      const tune = { previous: "channeldown", next: "channelup", pan: "guide" }[name];
+      const canTune = !dialog || (dialog.id === "channel-guide" && name === "pan");
+      if (tune && canTune && !window.dispatchEvent(new CustomEvent("family-hq-deck-tv-control", {
+        cancelable: true, detail: { action: tune, strength }
+      }))) return;
+    }
     if (tv && !menu && !keyboard && !dialog && (name === "panel" || (name === "back" && panel) ||
         (!panel && ["activate", "playpause", "mute", ...directions, "scrubleft", "scrubright"].includes(name)))) {
       window.dispatchEvent(new CustomEvent("family-hq-deck-tv-control", {

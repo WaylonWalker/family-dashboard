@@ -196,7 +196,7 @@ that fixture is never a playable release. Runtime decoding, audio and
 display automation require physical Steam Deck verification.
 
 
-## Controller and keyboard navigation (no Steam registration)
+## Controller and keyboard navigation
 
 The native launcher reads readable standard Linux gamepad devices (evdev) in
 Desktop Mode. It never grabs an input device, changes its permissions, runs as
@@ -304,3 +304,8 @@ remote display command can return it to linked playback.
 
 The paired Family HQ alert feed runs while the Deck client is open. Kiosks
 and the launcher show active sensor warnings and departures within 20 minutes.
+
+Background TV uses **LB / RB** to tune the previous or next channel and **R3**
+to open or close the channel guide. Use the D-pad and **A** to select in the guide,
+or **B** to close it. With a keyboard, **Page Down / Page Up** tunes channels and
+**G** opens the guide.

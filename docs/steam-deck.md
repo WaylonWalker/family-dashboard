@@ -77,7 +77,7 @@ for the separate activation, rollback and launcher commands.
    secure launcher self-replacement; preserve the high-water mark.
 3. Validate the standalone downloadable bootstrap, desktop entry and managed
    update flow on SteamOS. Add an uninstall action that preserves user data.
-   No Steam registration, library changes or Steamworks integration.
+   Existing Steam shortcuts receive artwork from the installer or launcher.
 4. Add a user service with dock transition debouncing, display enrollment,
    safe idle checks and launch/exit semantics. Do not interrupt active games.
 5. Extend paired-device management with narrowly scoped signed-release version

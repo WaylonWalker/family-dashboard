@@ -155,7 +155,10 @@ browserTest("Background TV gives the sidebar focus and resumes its transport sho
       if (action === "panel" || action === "back") {
         byId("family-rail").hidden = action === "back";
         byId(action === "back" ? "outside" : "dashboard").focus();
-      } else transport.push(action);
+      } else {
+        transport.push(action);
+        if (["channeldown", "channelup", "guide"].includes(action)) event.preventDefault();
+      }
     });
     byId("outside").focus();
     input("activate");
@@ -170,7 +173,11 @@ browserTest("Background TV gives the sidebar focus and resumes its transport sho
     input("back");
     focused("outside");
     input("left");
-    assert(transport.join() === "playpause,left" && routes.length === 0, "Playback shortcuts should stay active outside the sidebar");
+    input("previous");
+    input("next");
+    input("pan");
+    assert(transport.join() === "playpause,left,channeldown,channelup,guide" && routes.length === 0,
+      "Shoulder buttons tune channels and the right-stick click opens the guide");
   });
 });
 
