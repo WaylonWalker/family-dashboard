@@ -34,7 +34,7 @@ func TestKioskShowsCompactPendingTravelStatusWithoutReviewQueue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(serviceWorker), "family-hq-static-v20") || !strings.Contains(string(serviceWorker), "/app.js?v=49") {
+	if !strings.Contains(string(serviceWorker), "family-hq-static-v21") || !strings.Contains(string(serviceWorker), "/app.js?v=49") {
 		t.Fatal("kiosk service worker is not primed with the current alert script")
 	}
 	if strings.Contains(kioskHTML, `id="travel-review"`) || strings.Contains(kioskHTML, "Travel decision needed") {

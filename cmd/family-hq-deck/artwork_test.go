@@ -19,8 +19,15 @@ func TestSteamArtworkFillsMissingSlotsForManagedShortcut(t *testing.T) {
 	launcher := "/home/deck/.local/share/family-hq/bin/family-hq-deck"
 	var shortcuts bytes.Buffer
 	shortcuts.WriteString("\x00shortcuts\x00")
-	for i, executable := range []string{launcher, "/opt/another-app"} {
-		shortcuts.WriteString("\x00" + string(rune('0'+i)) + "\x00\x01AppName\x00Renamed shortcut\x00\x01Exe\x00\"" + executable + "\"\x00\x02appid\x00")
+	for i, shortcut := range []steamShortcut{
+		{name: "Renamed shortcut", executable: launcher},
+		{name: "Another app", executable: "/opt/another-app"},
+		{name: "Family HQ Deck", executable: "/usr/bin/env", options: "\"" + launcher + "\" launch-managed"},
+		{name: "Family HQ Deck", executable: "/home/deck/.local/share/applications/com.waylonwalker.familyhqdeck.desktop"},
+		{name: "Deck", executable: "/home/deck/Applications/Family HQ Deck_0.1.12_amd64.AppImage"},
+	} {
+		shortcuts.WriteString("\x00" + string(rune('0'+i)) + "\x00\x01AppName\x00" + shortcut.name +
+			"\x00\x01Exe\x00\"" + shortcut.executable + "\"\x00\x01LaunchOptions\x00" + shortcut.options + "\x00\x02appid\x00")
 		if err := binary.Write(&shortcuts, binary.LittleEndian, uint32(1<<31+i)); err != nil {
 			t.Fatal(err)
 		}
@@ -36,12 +43,14 @@ func TestSteamArtworkFillsMissingSlotsForManagedShortcut(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 2 {
-		if err := installSteamArtwork(userdata, launcher); err != nil {
-			t.Fatal(err)
+		if count, err := installSteamArtwork(userdata, launcher); count != 4 || err != nil {
+			t.Fatalf("artwork for %d shortcuts: %v", count, err)
 		}
 	}
 	for name, size := range map[string][2]int{
 		"2147483648p.png": {600, 900}, "2147483648.png": {920, 430}, "2147483648_hero.png": {1920, 620},
+		"2147483650p.png": {600, 900}, "2147483650_logo.png": {640, 220},
+		"2147483651p.png": {600, 900}, "2147483652p.png": {600, 900},
 	} {
 		data, err := os.ReadFile(filepath.Join(grid, name))
 		if err != nil {

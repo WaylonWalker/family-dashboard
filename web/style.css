@@ -27,19 +27,36 @@ html[data-font="mono"]{--body:"DejaVu Sans Mono",Consolas,monospace;--heading:"D
 *::-webkit-scrollbar-thumb:hover{background:var(--ink)}
 html,body{min-height:100%;margin:0}html{background:var(--bg);color:var(--ink);font-family:var(--body);font-synthesis:none}
 body{position:relative;background:var(--bg);line-height:1.35}
-/* Keep the texture on the masthead so calendar and controls stay clear. */
-html:is([data-texture="paper"], :not([data-texture])) .header .brand-icon {
-  background-image: var(--grain-image);
-  background-size: 96px;
+/* A small ink mark next to page titles leaves the reading and control surfaces solid. */
+:root {
+  --print-mark: var(--grain-image);
 }
-html[data-texture="screenprint"] .header .brand-icon {
-  background-image: var(--grain-image), repeating-linear-gradient(45deg, transparent 0 4px, #0002 4px 5px);
+html[data-texture="screenprint"] {
+  --print-mark: var(--grain-image), repeating-linear-gradient(73deg, transparent 0 3px, #0004 3px 4px);
+}
+html[data-texture="halftone"] {
+  --print-mark: radial-gradient(#0005 1px, transparent 1px);
+}
+html:not([data-texture="none"]) :is(.header .brand h1, .devices-heading h1)::after {
+  content: "";
+  display: inline-block;
+  width: .85em;
+  height: .14em;
+  margin-inline-start: .28em;
+  vertical-align: .22em;
+  background: var(--print-mark) var(--accent);
   background-size: 64px, auto;
+  clip-path: polygon(1% 18%, 94% 0, 100% 35%, 94% 86%, 0 100%);
+  opacity: .46;
+  pointer-events: none;
 }
-html[data-texture="halftone"] .header .brand-icon {
-  background-image: radial-gradient(#0004 1px, transparent 1px);
-  background-size: 5px 5px;
+html[data-texture="halftone"] :is(.header .brand h1, .devices-heading h1)::after {
+  background-size: 4px 4px;
 }
+@media (max-width: 370px) {
+  .header .brand h1::after { display: none !important; }
+}
+
 button,input,select{font:inherit}button{cursor:pointer}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
 [hidden]{display:none!important}.svg-sprite{position:absolute;width:0;height:0;overflow:hidden}.icon{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0;vertical-align:middle}
 .shell{position:relative;z-index:1;max-width:1540px;min-height:100vh;margin:0 auto;padding:20px 26px 12px;display:flex;flex-direction:column;gap:15px}

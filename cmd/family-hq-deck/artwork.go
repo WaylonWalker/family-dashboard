@@ -16,6 +16,13 @@ import (
 //go:embed artwork/*.png
 var deckArtwork embed.FS
 
+var steamArtworkSlots = []struct {
+	suffix string
+	file   string
+}{
+	{"p", "portrait"}, {"", "landscape"}, {"_hero", "hero"}, {"_logo", "logo"},
+}
+
 type steamShortcut struct {
 	id         uint32
 	name       string
@@ -105,10 +112,7 @@ func readSteamShortcuts(data []byte) ([]steamShortcut, error) {
 
 func copySteamArtwork(grid string, id uint32) error {
 	base := strconv.FormatUint(uint64(id), 10)
-	slots := []struct{ suffix, file string }{
-		{"p", "portrait"}, {"", "landscape"}, {"_hero", "hero"}, {"_logo", "logo"},
-	}
-	for _, slot := range slots {
+	for _, slot := range steamArtworkSlots {
 		stem := filepath.Join(grid, base+slot.suffix)
 		present := false
 		for _, ext := range []string{".png", ".jpg", ".jpeg", ".webp"} {
@@ -158,11 +162,23 @@ func familyHQShortcut(shortcut steamShortcut, launcher string) bool {
 	if resolved, err := filepath.EvalSymlinks(target); err == nil && resolved == launcher {
 		return true
 	}
+	base := strings.ToLower(filepath.Base(target))
+	if version, ok := strings.CutPrefix(base, "family hq deck_"); ok {
+		if version, ok = strings.CutSuffix(version, "_amd64.appimage"); ok {
+			if _, err := parseStableVersion(version); err == nil {
+				return true
+			}
+		}
+	}
+	switch base {
+	case "com.waylonwalker.familyhqdeck.desktop", "family-hq-deck.appimage":
+		return true
+	}
 	if !strings.EqualFold(strings.TrimSpace(shortcut.name), "Family HQ Deck") {
 		return false
 	}
-	switch strings.ToLower(filepath.Base(target)) {
-	case "com.waylonwalker.familyhqdeck.desktop", "family-hq-deck", "family-hq-deck.appimage":
+	switch base {
+	case "family-hq-deck":
 		return true
 	case "env", "bash", "sh":
 		// Steam may store the executable in LaunchOptions when a desktop
@@ -175,15 +191,16 @@ func familyHQShortcut(shortcut steamShortcut, launcher string) bool {
 	}
 }
 
-func installSteamArtwork(userdata, launcher string) error {
+func installSteamArtwork(userdata, launcher string) (int, error) {
 	accounts, err := os.ReadDir(userdata)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil
+		return 0, nil
 	}
 	if err != nil {
-		return err
+		return 0, err
 	}
 	var problems []error
+	count := 0
 	for _, account := range accounts {
 		id, err := strconv.ParseUint(account.Name(), 10, 32)
 		if !account.IsDir() || err != nil || id == 0 {
@@ -204,24 +221,29 @@ func installSteamArtwork(userdata, launcher string) error {
 			continue
 		}
 		for _, shortcut := range shortcuts {
-			executable := strings.Trim(shortcut.executable, "\"")
-			if shortcut.id < 1<<31 || filepath.Clean(executable) != launcher {
+			if shortcut.id < 1<<31 || !familyHQShortcut(shortcut, launcher) {
 				continue
 			}
 			if err := copySteamArtwork(filepath.Join(config, "grid"), shortcut.id); err != nil {
-				problems = append(problems, err)
+				problems = append(problems, fmt.Errorf("shortcut %d: %w", shortcut.id, err))
+				continue
 			}
+			count++
 		}
 	}
-	return errors.Join(problems...)
+	return count, errors.Join(problems...)
 }
 
-func syncSteamArtwork(root string) {
+func syncSteamArtwork(root string) (int, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return
+		return 0, err
 	}
-	launcher := filepath.Join(root, "bin", "family-hq-deck")
+	absoluteRoot, err := filepath.Abs(root)
+	if err != nil {
+		return 0, err
+	}
+	launcher := filepath.Join(absoluteRoot, "bin", "family-hq-deck")
 	steamDirs := []string{
 		filepath.Join(home, ".steam", "steam"),
 		filepath.Join(home, ".steam", "root"),
@@ -232,25 +254,47 @@ func syncSteamArtwork(root string) {
 		steamDirs = append(steamDirs, filepath.Join(data, "Steam"))
 	}
 	seen := make(map[string]bool)
+	total := 0
+	var problems []error
 	for _, dir := range steamDirs {
 		userdata, err := filepath.EvalSymlinks(filepath.Join(dir, "userdata"))
 		if err != nil || seen[userdata] {
 			continue
 		}
 		seen[userdata] = true
-		if err := installSteamArtwork(userdata, launcher); err != nil {
-			fmt.Fprintln(os.Stderr, "Steam artwork:", err)
+		count, err := installSteamArtwork(userdata, launcher)
+		total += count
+		if err != nil {
+			problems = append(problems, err)
 		}
 	}
+	return total, errors.Join(problems...)
 }
 
-func writeDesktopIcon(path string) error {
-	data, err := deckArtwork.ReadFile("artwork/icon.png")
-	if err != nil {
-		return err
+func reportSteamArtwork(root string) error {
+	count, err := syncSteamArtwork(root)
+	switch {
+	case count > 0:
+		fmt.Printf("Steam artwork ready for %d Family HQ shortcut(s). Reopen Steam to refresh the library.\n", count)
+	case err == nil:
+		fmt.Println("Steam artwork: no saved Family HQ shortcut found. Add Family HQ Deck as a Non-Steam Game, exit Steam to save it, then run the artwork command or open Family HQ Deck.")
 	}
-	return atomicWrite(path, 0644, func(w io.Writer) error {
-		_, err := w.Write(data)
-		return err
-	})
+	return err
+}
+
+func writeDesktopArtwork(dir string) error {
+	for _, name := range []string{"icon", "portrait", "landscape", "hero", "logo"} {
+		filename := name + ".png"
+		data, err := deckArtwork.ReadFile("artwork/" + filename)
+		if err != nil {
+			return err
+		}
+		if err := atomicWrite(filepath.Join(dir, filename), 0644, func(w io.Writer) error {
+			_, err := w.Write(data)
+			return err
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }

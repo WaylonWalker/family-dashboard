@@ -292,13 +292,15 @@ func installManaged(ctx context.Context, client *http.Client, root, desktopDir, 
 	}); err != nil {
 		return err
 	}
-	if err := writeDesktopIcon(filepath.Join(root, "artwork", "icon.png")); err != nil {
+	if err := writeDesktopArtwork(filepath.Join(root, "artwork")); err != nil {
 		return err
 	}
 	if err := writeDesktopEntry(desktopDir, root, launcher); err != nil {
 		return err
 	}
-	syncSteamArtwork(root)
+	if err := reportSteamArtwork(root); err != nil {
+		fmt.Fprintln(os.Stderr, "Steam artwork:", err)
+	}
 	return nil
 }
 
@@ -311,7 +313,9 @@ func launchManaged(root string, args []string) error {
 	if err != nil {
 		return err
 	}
-	syncSteamArtwork(root)
+	if _, err := syncSteamArtwork(root); err != nil {
+		fmt.Fprintln(os.Stderr, "Steam artwork:", err)
+	}
 	if _, err := applyStagedRelease(root, config); err != nil {
 		fmt.Fprintln(os.Stderr, "update deferred:", err)
 	}

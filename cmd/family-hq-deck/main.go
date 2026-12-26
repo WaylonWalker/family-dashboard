@@ -28,7 +28,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: family-hq-deck install | launch-managed | update | displays | stage-release | activate-release | rollback | launch")
+		return errors.New("usage: family-hq-deck install | artwork | launch-managed | update | displays | stage-release | activate-release | rollback | launch")
 	}
 	switch args[0] {
 	case "displays":
@@ -80,7 +80,7 @@ func run(args []string) error {
 		}
 		fmt.Println(path)
 		return nil
-	case "install", "launch-managed", "update":
+	case "install", "artwork", "launch-managed", "update":
 		fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
 		root := fs.String("dir", "", "private installation root")
 		var desktopDir, manifest, signature, keyFile *string
@@ -144,6 +144,8 @@ func run(args []string) error {
 			}
 			fmt.Println("Family HQ Deck installed. Open it from your desktop application menu.")
 			return nil
+		case "artwork":
+			return reportSteamArtwork(*root)
 		case "launch-managed":
 			return launchManaged(*root, fs.Args())
 		default:

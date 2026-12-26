@@ -79,8 +79,17 @@ logo artwork for the Family HQ Deck shortcut. Existing custom artwork is kept.
 
 For Gaming Mode, add Family HQ Deck using Steam’s **Add a Non-Steam Game**.
 The installer and launcher fill missing images after Steam saves the shortcut.
-If a newly added shortcut still has blank art, exit Steam to save it, launch
-Family HQ Deck from the desktop once, then reopen Steam.
+If a newly added shortcut has blank art, exit Steam to save it. Open Family HQ
+Deck from the desktop once or run the companion’s artwork command in Konsole.
+It prints how many shortcuts it found. Reopen Steam to refresh the library.
+
+```sh
+"${XDG_DATA_HOME:-$HOME/.local/share}/family-hq/bin/family-hq-deck" artwork
+```
+
+Re-run the current installer when upgrading from an older companion. In-place
+AppImage updates leave the companion installed by the previous bootstrap.
+The individual art files are installed in the Family HQ `artwork` directory.
 Installation is offline-capable: the binary embeds an initial signed AppImage,
 trusted release key, HTTPS update URLs, and a separate small Go launcher.
 The initial installer itself must be obtained from a trusted distribution
