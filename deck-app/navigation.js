@@ -63,17 +63,33 @@
   function tvPanel() {
     return document.querySelector("#family-rail:not([hidden])");
   }
-  function candidates() {
-    return [...(keyboard ? keyboard.root : menu || tvPanel() || document).querySelectorAll(selector)]
-      .filter(el => {
-        const box = el.getBoundingClientRect();
-        const style = getComputedStyle(el);
-        return !el.matches(":disabled,[aria-disabled=true]") &&
-          !el.closest("[inert],[aria-hidden=true],[hidden]") &&
-          !(el.hasAttribute("tabindex") && el.tabIndex < 0) &&
-          box.width > 0 && box.height > 0 && style.visibility === "visible" &&
-          style.display !== "none" && Number(style.opacity) !== 0;
-      });
+  function visible(el) {
+    if (!el?.isConnected || el.closest("[hidden],[inert],[aria-hidden=true]")) return false;
+    const details = el.closest("details:not([open])");
+    if (details && !details.querySelector(":scope > summary")?.contains(el)) return false;
+    const box = el.getBoundingClientRect();
+    const style = getComputedStyle(el);
+    return box.width > 0 && box.height > 0 && style.visibility === "visible" &&
+      style.display !== "none" && Number(style.opacity) !== 0;
+  }
+  function pageDialog() {
+    const native = [...document.querySelectorAll("dialog:modal")].filter(dialog => dialog !== menu);
+    if (native.length) return native.at(-1);
+    // A door alert can interrupt the display settings drawer.
+    return [...document.querySelectorAll('[aria-modal="true"]:is([role="dialog"],[role="alertdialog"]),#uninstall-confirm')]
+      .filter(visible)
+      .sort((a, b) => (Number(getComputedStyle(a).zIndex) || 0) - (Number(getComputedStyle(b).zIndex) || 0))
+      .at(-1);
+  }
+  function scope() {
+    return keyboard?.root || menu || pageDialog() || tvPanel() ||
+      document.querySelector("#remote-camera-overlay:not([hidden])") || document;
+  }
+  function candidates(root = scope()) {
+    return [...root.querySelectorAll(selector)].filter(el => visible(el) &&
+      !el.closest(":disabled,[aria-disabled=true]") &&
+      (el === active() && el.matches('[role="tab"]') || el.tabIndex >= 0 ||
+        (!el.hasAttribute("tabindex") && (el.isContentEditable || el.matches("summary")))));
   }
   function clearHighlight() {
     if (highlighted) {
@@ -82,14 +98,18 @@
       highlighted = null;
     }
   }
-  function focus(el) {
-    if (!el) return;
+  function highlight(el) {
+    if (highlighted?.el === el) return;
     clearHighlight();
-    el.focus({ preventScroll: true });
-    if (active() !== el) return;
     highlighted = { el, outline: el.style.outline, offset: el.style.outlineOffset };
     el.style.outline = "3px solid #60a5fa";
-    el.style.outlineOffset = "3px";
+    el.style.outlineOffset = el.closest("#grid,#viewport") ? "-3px" : "3px";
+  }
+  function focus(el) {
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    if (active() !== el) return;
+    highlight(el);
     el.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
   document.addEventListener("pointerdown", clearHighlight, true);
@@ -97,11 +117,12 @@
     if (highlighted && active() !== highlighted.el) clearHighlight();
   });
 
-  function scroll(direction) {
+  function scroll(direction, root) {
     const vertical = direction === "up" || direction === "down";
     const amount = direction === "up" || direction === "left" ? -140 : 140;
-    let el = active();
-    while (el && el !== document.body) {
+    let el = root.contains(active()) ? active() : root;
+    while (el && el !== document && el !== document.body) {
+      if (el === keyboard?.root) el = keyboard.host;
       const style = getComputedStyle(el);
       const extent = vertical ? el.scrollHeight - el.clientHeight : el.scrollWidth - el.clientWidth;
       const at = vertical ? el.scrollTop : el.scrollLeft;
@@ -110,20 +131,21 @@
         el.scrollBy(vertical ? { top: amount } : { left: amount });
         return;
       }
-      el = el.parentElement;
+      if (el === root || el === keyboard?.host) return;
+      el = el.parentNode;
     }
-    window.scrollBy(vertical ? { top: amount } : { left: amount });
+    if (root === document) window.scrollBy(vertical ? { top: amount } : { left: amount });
   }
   function change(el) {
     el.dispatchEvent(new Event("input", { bubbles: true }));
     el.dispatchEvent(new Event("change", { bubbles: true }));
   }
   let lastTile;
-  function move(direction) {
-    const items = candidates();
+  function move(direction, root) {
+    const items = candidates(root);
     const current = active();
     if (!items.includes(current)) { focus(items[0]); return; }
-    if (launcher && !menu && !keyboard && document.querySelector("#settings").hidden) {
+    if (launcher && root === document && document.querySelector("#settings").hidden) {
       if (current.matches("[data-mode]") && direction === "down") {
         lastTile = current;
         focus(document.querySelector("#update"));
@@ -134,12 +156,15 @@
         return;
       }
     }
-    if (!keyboard && current.matches("select,input[type=range]") &&
-        ["left", "right"].includes(direction)) {
+    if (["left", "right"].includes(direction) && current.matches('[role="tab"]')) {
+      const key = direction === "left" ? "ArrowLeft" : "ArrowRight";
+      if (!current.dispatchEvent(new KeyboardEvent("keydown", { key, cancelable: true }))) return;
+    }
+    if (current.matches("select,input[type=range]") && ["left", "right"].includes(direction)) {
       const delta = direction === "left" ? -1 : 1;
       if (current.matches("select")) {
         let next = current.selectedIndex + delta;
-        while (current.options[next]?.disabled) next += delta;
+        while (current.options[next]?.matches(":disabled")) next += delta;
         if (!current.options[next]) return;
         current.selectedIndex = next;
       } else if (delta < 0) current.stepDown(); else current.stepUp();
@@ -149,22 +174,22 @@
     const next = directional(current.getBoundingClientRect(), items
       .filter(el => el !== current).map(el => ({ element: el, rect: el.getBoundingClientRect() })), direction);
     if (next) focus(next);
-    else scroll(direction);
+    else scroll(direction, root);
   }
-  function sequential(delta) {
-    const items = candidates();
+  function sequential(delta, root) {
+    const items = candidates(root);
     if (!items.length) return;
     const i = items.indexOf(active());
     focus(items[i < 0 ? (delta > 0 ? 0 : items.length - 1) : (i + delta + items.length) % items.length]);
   }
 
-  function closeKeyboard() {
+  function closeKeyboard(restore = true) {
     if (!keyboard) return;
     const { host, target } = keyboard;
     clearHighlight();
     keyboard = null;
     host.remove();
-    if (target.isConnected) focus(target);
+    if (restore && visible(target)) focus(target);
   }
   function insert(target, value) {
     if (!target.isConnected || target.readOnly || target.disabled) return;
@@ -201,12 +226,14 @@
   }
   function openKeyboard(target) {
     if (keyboard || !textInput(target) || target.readOnly || target.disabled || !document.body) return;
+    const owner = pageDialog();
     const host = document.createElement("div");
     Object.assign(host.style, { position: "fixed", zIndex: "2147483647", inset: "0",
       background: "#000a", display: "grid", alignItems: "end", padding: "12px", overflow: "auto" });
     const root = host.attachShadow({ mode: "open" });
     const panel = document.createElement("div");
     panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-modal", "true");
     panel.setAttribute("aria-label", "On-screen keyboard");
     Object.assign(panel.style, { background: "#182538", color: "#fff", padding: "12px",
       borderRadius: "12px", width: "min(100%, 850px)", margin: "0 auto",
@@ -220,7 +247,7 @@
     const range = target.isContentEditable && selection?.rangeCount &&
       target.contains(selection.getRangeAt(0).commonAncestorContainer)
       ? selection.getRangeAt(0).cloneRange() : null;
-    keyboard = { host, root, target, upper: false, range };
+    keyboard = { host, root, target, owner, upper: false, range };
     function addRow(values) {
       const row = document.createElement("div");
       Object.assign(row.style, { display: "flex", gap: "5px", margin: "5px 0" });
@@ -252,12 +279,13 @@
     addRow(["$", "%", "^", "&", "*", "(", ")", "=", "'", '"']);
     addRow(["[", "]", "{", "}", ";", ",", "\\", "|", "<", ">"]);
     addRow(["Shift", " ", "⌫", "Done"]);
-    document.body.append(host);
+    (target.closest("dialog:modal") || document.fullscreenElement || document.body).append(host);
     focus(root.querySelector("button"));
   }
-  function activate() {
+  function activate(root) {
     const current = active();
-    if (!candidates().includes(current)) { focus(candidates()[0]); return; }
+    const items = candidates(root);
+    if (!items.includes(current)) { focus(items[0]); return; }
     if (textInput(current)) { openKeyboard(current); return; }
     // Native click semantics for buttons, links, checkboxes, etc.
     current.click();
@@ -271,15 +299,18 @@
       else player.play().catch(() => {});
     }
   }
+  function closeMenu() {
+    if (!menu) return;
+    const dialog = menu;
+    menu = null;
+    if (dialog.open) dialog.close();
+    dialog.remove();
+  }
   function toggleMenu() {
     if ((!kiosk && !launcher) || !document.body) return;
     if (keyboard) closeKeyboard();
-    if (menu) {
-      menu.close();
-      return;
-    }
+    if (menu) { closeMenu(); return; }
     const dialog = document.createElement("dialog");
-    const previous = document.activeElement;
     dialog.setAttribute("aria-labelledby", "family-deck-menu-title");
     Object.assign(dialog.style, {
       background: "#1c2821", color: "#f1f1e4", border: "1px solid #60745f",
@@ -300,20 +331,21 @@
       alert.textContent = brief.alert;
       dialog.append(alert);
     }
-    const options = launcher ? [["Resume", () => dialog.close()]] : [
-      ["Resume", () => dialog.close()],
+    const options = launcher ? [["Resume", closeMenu]] : [
+      ["Resume", closeMenu],
       [location.hostname === "tv.wayl.one" ? "Switch to Family HQ" : "Switch to Background TV",
         () => location.assign(location.origin + "/__family_hq_deck_switch")],
       ...(!window.__familyHQDeckCameras ? [["Cameras", () => location.assign(location.origin + "/__family_hq_deck_cameras")]] : []),
       ["Start menu", () => location.assign(location.origin + "/__family_hq_deck_back")]
     ];
     options.push(["◉ Alerts & events", () => {
-      dialog.close();
+      closeMenu();
       if (tv) window.dispatchEvent(new CustomEvent("family-hq-deck-tv-control", {detail:{action:"panel"}}));
       else if (!tvPanel()) window.__familyHQDeckSidebar?.();
     }]);
     let confirmExit = false;
-    options.push(["⏻ Exit Family HQ Deck", event => {
+    const exitLabel = "⏻ Exit Family HQ Deck";
+    options.push([exitLabel, event => {
       if (!confirmExit) {
         confirmExit = true;
         event.currentTarget.textContent = "⏻ Confirm exit";
@@ -332,6 +364,10 @@
         borderRadius: "8px", padding: "8px", font: "inherit"
       });
       button.addEventListener("click", choose);
+      if (label === exitLabel) button.addEventListener("blur", () => {
+        confirmExit = false;
+        button.textContent = exitLabel;
+      });
       dialog.append(button);
     }
     const update = document.createElement("button");
@@ -392,51 +428,90 @@
     changelog.append(notes);
     dialog.append(changelog);
     dialog.addEventListener("close", () => {
-      menu = null;
-      dialog.remove();
-      if (previous?.isConnected) focus(previous);
+      if (menu === dialog) closeMenu();
     }, { once: true });
     document.body.append(dialog);
     menu = dialog;
     dialog.showModal();
     focus(dialog.querySelector("button"));
   }
-  function back() {
+  function back(dialog) {
     if (keyboard) { closeKeyboard(); return; }
-    if (menu) { menu.close(); return; }
+    if (menu) { closeMenu(); return; }
+    if (dialog) {
+      const close = dialog.querySelector("#door-alert-close,#close-settings,#close-appearance,#cancel-uninstall");
+      if (visible(close)) close.click();
+      else if (dialog.matches("dialog:modal") && dialog.dispatchEvent(new Event("cancel", { cancelable: true }))) dialog.close();
+      return;
+    }
     if (tvPanel() && !tv) { window.__familyHQDeckSidebar?.(); return; }
     if (launcher) window.__familyHQDeckLauncherBack?.();
     else if (kiosk) location.assign(location.origin + "/__family_hq_deck_back");
   }
-  function action(name, strength = 1) {
-    if (window.__familyHQDeckCameras && !menu && !keyboard && !tvPanel() &&
+  const directions = ["up", "down", "left", "right"];
+  function action(name, strength, fromKeyboard = false) {
+    const dialog = pageDialog();
+    if (keyboard && (!visible(keyboard.target) || dialog !== keyboard.owner)) closeKeyboard(false);
+    const root = scope();
+    const panel = tvPanel();
+    const camera = window.__familyHQDeckCameras;
+    // Camera transport shortcuts still apply to playback. Focused controls use
+    // ordinary spatial navigation when driven by the controller.
+    const movingInControls = camera && !fromKeyboard && directions.includes(name) &&
+      document.querySelector("#player:not([hidden])") &&
+      active()?.closest("header,#transport");
+    if (camera && !menu && !keyboard && !dialog && !panel && !movingInControls &&
         !window.dispatchEvent(new CustomEvent("family-hq-deck-camera-control", { cancelable: true, detail: { action: name, strength } }))) return;
-    if (tv && !menu && !keyboard && (name === "panel" || (name === "back" && tvPanel()) ||
-        (!tvPanel() && ["activate", "playpause", "mute", "left", "right", "up", "down", "scrubleft", "scrubright"].includes(name)))) {
+    if (tv && !menu && !keyboard && !dialog && (name === "panel" || (name === "back" && panel) ||
+        (!panel && ["activate", "playpause", "mute", ...directions, "scrubleft", "scrubright"].includes(name)))) {
       window.dispatchEvent(new CustomEvent("family-hq-deck-tv-control", {
         cancelable: true, detail: { action: name === "activate" ? "playpause" : name, strength }
       }));
       return;
     }
     if (name === "panel") {
-      if (!menu && !keyboard) window.__familyHQDeckSidebar?.();
+      if (!menu && !keyboard && !dialog) window.__familyHQDeckSidebar?.();
       return;
     }
-    if (["up","down","left","right"].includes(name)) move(name);
-    else if (["scrollup","scrolldown","scrollleft","scrollright"].includes(name)) scroll(name.slice(6));
-    else if (name === "activate") activate();
-    else if (name === "back") back();
-    else if (name === "menu") toggleMenu();
-    else if (name === "previous") sequential(-1);
-    else if (name === "next") sequential(1);
+    if (directions.includes(name)) move(name, root);
+    else if (["scrollup","scrolldown","scrollleft","scrollright"].includes(name)) scroll(name.slice(6), root);
+    else if (name === "activate") activate(root);
+    else if (name === "back") back(dialog);
+    else if (name === "menu" && !dialog) toggleMenu();
+    else if (name === "previous") sequential(-1, root);
+    else if (name === "next") sequential(1, root);
     else if (name === "keyboard" && !menu) {
       if (keyboard) closeKeyboard();
-      else if (textInput(active())) openKeyboard(active());
-      else toggleMenu();
+      else if (textInput(active()) && candidates(root).includes(active())) openKeyboard(active());
+      else if (!dialog) toggleMenu();
     }
-    else if (name === "playpause" && !keyboard && !menu) playPause();
+    else if (name === "playpause" && root === document) playPause();
   }
-  window.__familyHQDeckInput = action;
+  function input(name, strength = 1, fromKeyboard = false) {
+    const previous = active();
+    action(name, strength, fromKeyboard);
+    const current = active();
+    if (current !== previous && candidates().includes(current)) highlight(current);
+  }
+  window.__familyHQDeckInput = input;
+  // Keep keyboard handling inside the same overlay as controller input, even
+  // when a page's own focus trap is also listening for Escape and Tab.
+  document.addEventListener("keydown", event => {
+    if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
+    const root = scope();
+    if (root === document) return;
+    let name;
+    if (event.key === "Escape") name = "back";
+    else if (event.key === "Tab") name = event.shiftKey ? "previous" : "next";
+    else if (["Enter", " "].includes(event.key) && !root.contains(active())) name = "activate";
+    else if (event.repeat && ["Enter", " "].includes(event.key) && active()?.matches("button,summary,a[href]")) {
+      event.preventDefault();
+    }
+    if (!name) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (!event.repeat || !["activate", "back"].includes(name)) input(name, 1, true);
+  }, true);
   document.addEventListener("keydown", event => {
     if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
     const current = active();
@@ -445,17 +520,16 @@
     else if (event.key === "F1") name = "menu";
     else if (event.key === "F2") name = "keyboard";
     else if (event.key === "F3") name = "panel";
-    else if (event.key === "MediaPlayPause" || (tv && (event.key === "Enter" || event.key === " ") && !menu && !keyboard && !tvPanel())) name = "playpause";
-    else if (tv && event.key.toLowerCase() === "m") name = "mute";
+    else if (event.key === "MediaPlayPause" || (tv && (event.key === "Enter" || event.key === " ") && scope() === document)) name = "playpause";
+    else if (tv && !textInput(current) && event.key.toLowerCase() === "m") name = "mute";
     else if (!keyboard && !textInput(current) && ["h","j","k","l"].includes(event.key))
       name = {h:"left", j:"down", k:"up", l:"right"}[event.key];
-    else if (window.__familyHQDeckCameras && !keyboard && !menu && !tvPanel() && !textInput(current) && event.key === "v") name = "keyboard";
+    else if (window.__familyHQDeckCameras && scope() === document && !textInput(current) && event.key === "v") name = "keyboard";
     else if (event.key.startsWith("Arrow") && (keyboard ||
       !current?.matches("input, textarea, select, [contenteditable=true]"))) name = event.key.slice(5).toLowerCase();
-    else if (keyboard && event.key === "Tab") name = event.shiftKey ? "previous" : "next";
     else if (event.key === "Enter" && !candidates().includes(current) && !textInput(current)) name = "activate";
     if (!name || (event.repeat && ["back","menu","panel","keyboard","playpause"].includes(name))) return;
     event.preventDefault();
-    action(name);
+    input(name, 1, true);
   });
 })();

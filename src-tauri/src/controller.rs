@@ -67,6 +67,8 @@ impl Action {
                 | Self::Pan
                 | Self::Mute
                 | Self::Keyboard
+                | Self::Previous
+                | Self::Next
         )
     }
 }
@@ -229,7 +231,14 @@ impl Device {
                     let i = usize::from(code == 5);
                     let force = ((norm + 1.0) * 50.0).clamp(0.0, 100.0) as u8;
                     self.triggers[i] = force;
-                    (force >= 12).then_some(if i == 0 {
+                    // A lower release threshold keeps a lightly held trigger
+                    // from sending new presses on every noisy sample.
+                    let threshold = if self.sources.contains_key(&key) {
+                        8
+                    } else {
+                        12
+                    };
+                    (force >= threshold).then_some(if i == 0 {
                         Action::ScrubLeft
                     } else {
                         Action::ScrubRight
@@ -393,5 +402,27 @@ mod tests {
         assert_eq!(axis(0, 0.2, Some(Action::Left)), None);
         assert_eq!(axis(4, 0.85, None), Some(Action::ScrollDown));
         assert_eq!(axis(0x11, -1.0, None), Some(Action::Up));
+    }
+    #[test]
+    fn shoulders_and_dialog_actions_are_single_press() {
+        assert!(!Action::Previous.repeats());
+        assert!(!Action::Next.repeats());
+        assert!(!Action::Activate.repeats());
+        assert!(!Action::Back.repeats());
+        assert!(Action::Down.repeats());
+        assert!(Action::ScrubRight.repeats());
+    }
+    #[test]
+    fn light_analog_trigger_stays_held_until_release() {
+        let mut device = Device::open(Path::new("/dev/null")).unwrap();
+        device.axes.insert(2, (0, 100));
+        device.event(3, 2, 10);
+        assert!(device.sources.is_empty());
+        device.event(3, 2, 13);
+        assert_eq!(device.sources.get(&(3, 2)), Some(&Action::ScrubLeft));
+        device.event(3, 2, 10);
+        assert_eq!(device.sources.get(&(3, 2)), Some(&Action::ScrubLeft));
+        device.event(3, 2, 7);
+        assert!(device.sources.is_empty());
     }
 }
