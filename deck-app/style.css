@@ -55,4 +55,5 @@ h1, .modes span { letter-spacing: -.045em; }
   color: var(--deck-muted);
   font: clamp(.72rem, 2vh, .95rem) ui-monospace, monospace;
 }
+.launcher-header > p:not([hidden]) { margin-top: .3rem; }
 #brief { white-space: normal; overflow-wrap: anywhere; max-height: 4.5em; overflow-y: auto; }

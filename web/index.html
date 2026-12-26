@@ -14,13 +14,13 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/icons/family-hq-192.png">
   <script src="/theme.js?v=4"></script>
-  <link rel="stylesheet" href="/style.css?v=59">
+  <link rel="stylesheet" href="/style.css?v=60">
   <script defer referrerpolicy="no-referrer"
     src="https://telemetry.wayl.one/assets/faro-bootstrap.js"
     data-faro-app="family-dashboard"
     data-faro-version="performance-signals-1"
     data-faro-environment="production"></script>
-  <script src="/app.js?v=48" defer></script>
+  <script src="/app.js?v=49" defer></script>
   {{if .DevMode}}<script src="/dev-reload.js" defer></script>{{end}}
   <noscript><style>
     .feature-pane[hidden]{display:flex!important}
@@ -220,6 +220,7 @@
     </main>
   </div>
 
+  {{if not .KioskMode}}<p id="dashboard-announcement" class="dashboard-announcement" role="status"{{if not .Announcement}} hidden{{end}}>{{.Announcement}}</p>{{end}}
   <section class="announcement-screen" id="announcement-screen" aria-live="assertive" aria-atomic="true" hidden>
     <div class="announcement-screen-inner"><p class="announcement-kicker">Family message</p><div id="announcement-screen-message" class="announcement-message" role="heading" aria-level="1"></div><span class="announcement-instruction">Press the display button to clear</span></div>
   </section>

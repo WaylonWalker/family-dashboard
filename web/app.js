@@ -242,6 +242,11 @@
       announcementScreen.hidden = !message;
       renderAnnouncementMarkdown(message || '');
     }
+    var dashboardAnnouncement = document.getElementById('dashboard-announcement');
+    if (dashboardAnnouncement) {
+      dashboardAnnouncement.textContent = message || '';
+      dashboardAnnouncement.hidden = !message;
+    }
     if (announcementStatus) {
       announcementStatus.textContent = message ? 'Showing on all kiosks: “' + message + '”' : 'No active announcement';
       announcementClear.hidden = !message;
